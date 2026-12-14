@@ -1,0 +1,45 @@
+namespace Pipewrench.Assets;
+
+internal static class OutputPaths
+{
+    // Reject redirects even when they lie above a not-yet-created output directory.
+    public static void CheckDirectory(string directory)
+    {
+        for (var dir = new DirectoryInfo(directory); dir != null; dir = dir.Parent)
+        {
+            var attributes = Attributes(dir.FullName);
+            if (attributes != null && (!attributes.Value.HasFlag(FileAttributes.Directory) ||
+                                        attributes.Value.HasFlag(FileAttributes.ReparsePoint)))
+                throw new IOException($"Expected a regular directory: {dir.FullName}");
+        }
+    }
+
+    private static FileAttributes? Attributes(string path)
+    {
+        try { return File.GetAttributes(path); }
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
+    }
+
+    public static string Target(string root, string relative, HashSet<string> inputs)
+    {
+        if (Path.IsPathRooted(relative)) throw new InvalidDataException("Absolute output path.");
+        foreach (var part in relative.Split(['/', '\\']))
+        {
+            if (part.Length == 0 || part[^1] is '.' or ' ' || part.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                throw new InvalidDataException($"Invalid output path component: {part}");
+            var stem = part.Split('.')[0].TrimEnd().ToUpperInvariant();
+            if (stem is "NUL" or "CON" or "AUX" or "PRN" or "CONIN$" or "CONOUT$" ||
+                (stem.Length == 4 && (stem.StartsWith("COM") || stem.StartsWith("LPT")) &&
+                 "0123456789¹²³".Contains(stem[3])))
+                throw new InvalidDataException($"Reserved device name: {part}");
+        }
+
+        string target = Path.GetFullPath(relative, root);
+        if (inputs.Contains(target)) throw new IOException("Cannot overwrite an input file.");
+        CheckDirectory(Path.GetDirectoryName(target)!);
+        if ((Attributes(target) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) is > 0)
+            throw new IOException("Target is a directory or link.");
+        return target;
+    }
+}

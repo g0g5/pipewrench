@@ -11,6 +11,7 @@ public sealed record Result(int ExitCode, string Stdout, string Stderr)
 public sealed class Cli : IDisposable
 {
     public string Root { get; } = Directory.CreateTempSubdirectory("pipewrench-").FullName;
+    public Dictionary<string, string> Environment { get; } = new();
 
     public Result Run(params string[] args) => RunWithInput("", args);
 
@@ -26,6 +27,7 @@ public sealed class Cli : IDisposable
         };
         start.Environment["USERPROFILE"] = Root;
         start.Environment["HOME"] = Root;
+        foreach (var (name, value) in Environment) start.Environment[name] = value;
         start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "pipewrench.dll"));
         foreach (var arg in args) start.ArgumentList.Add(arg);
         using var process = Process.Start(start)!;
