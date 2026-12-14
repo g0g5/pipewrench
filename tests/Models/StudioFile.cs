@@ -46,7 +46,8 @@ internal sealed class StudioFile(int length)
         const int bone = 244, sequence = 356, groups = 532, animation = 740;
         const int body = 752, model = 828, meshInfo = 940, vertices = 968;
         const int normals = 1004, triangles = 1016, textureInfo = 1044, pixels = 1128;
-        var file = new StudioFile(texture == null ? textureInfo : pixels + 16 + 768);
+        var hitbox = texture == null ? textureInfo : pixels + 16 + 768;
+        var file = new StudioFile(textureOnly ? hitbox : hitbox + 32);
         file.Text(0, "IDST");
         file.Ints(4, 10);
         file.Text(8, name + ".mdl");
@@ -64,6 +65,7 @@ internal sealed class StudioFile(int length)
         if (textureOnly) return file.data;
 
         file.Ints(140, 1, bone);
+        file.Ints(156, 1, hitbox); // One zero-sized box on the root bone.
         file.Text(bone, "root");
         file.Ints(bone + 32, -1, 0, -1, -1, -1, -1, -1, -1);
         file.Float(bone + 64, 1.25f);

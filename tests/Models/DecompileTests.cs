@@ -68,6 +68,50 @@ public sealed class DecompileTests : IDisposable
         Assert.Equal(expected.Order(), files.Order());
     }
 
+    // Complete outputs from Crowbar 0.74 with fresh settings and these exact binary inputs.
+    [Theory]
+    [InlineData("actor")]
+    [InlineData("deskT")]
+    [InlineData("mug")]
+    [InlineData("pure")]
+    public void MatchesCrowbar074(string name)
+    {
+        Put(@"models\actor.mdl", StudioFile.Gold("actor", null, separateSequence: true));
+        Put(@"models\actorT.mdl", StudioFile.Gold("actorT", "shirt.bmp", textureOnly: true));
+        Put(@"models\actor01.mdl", StudioFile.SequenceGroup("actor"));
+        Put(@"models\deskT.mdl", StudioFile.Gold("deskT", "wood.bmp"));
+        Put(@"models\mug.mdl", StudioFile.Source("mug"));
+        Put(@"models\mug.vvd", StudioFile.Vvd());
+        Put(@"models\mug.dx90.vtx", StudioFile.Vtx());
+        Put(@"models\pure.mdl", StudioFile.Source("pure", mesh: false, version: 48));
+
+        var item = Assert.Single(Run(0, $@"models\{name}.mdl").EnumerateArray());
+        var golden = Path.Combine(GoldenDirectory(), name);
+        var paths = Directory.GetFiles(golden, "*", SearchOption.AllDirectories)
+            .Select(f => Path.GetRelativePath(golden, f)).ToArray();
+        Outputs(paths);
+        Assert.Equal(paths.Length, item.GetProperty("filesWritten").GetInt32());
+        foreach (var path in paths)
+        {
+            var expected = File.ReadAllBytes(Path.Combine(golden, path));
+            var actual = File.ReadAllBytes(Full(@"out\" + path));
+            if (Path.GetExtension(path) == ".bmp")
+                Assert.Equal(expected, actual);
+            else
+                Assert.Equal(WithoutCredit(expected), WithoutCredit(actual));
+        }
+
+        static string GoldenDirectory([System.Runtime.CompilerServices.CallerFilePath] string file = "") =>
+            Path.Combine(Path.GetDirectoryName(file)!, "Golden");
+
+        static string WithoutCredit(byte[] bytes)
+        {
+            var text = System.Text.Encoding.UTF8.GetString(bytes);
+            return text.StartsWith("// Created by ", StringComparison.Ordinal)
+                ? text[(text.IndexOf('\n') + 1)..] : text;
+        }
+    }
+
     [Fact]
     public void DistinguishesUnsupportedVersionsFromBadMagicAndTruncatedSupportedModels()
     {
