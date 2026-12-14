@@ -259,6 +259,84 @@ public sealed class UpackTests : IDisposable
         Assert.Equal("raw", File.ReadAllText(At("packs/b_000.vpk")));
     }
 
+    private void Junctions(string target, params string[] links)
+    {
+        using var process = Process.Start(new ProcessStartInfo("pwsh")
+        {
+            WorkingDirectory = cli.Root,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            Environment = { ["TARGET"] = At(target), ["LINKS"] = string.Join(';', links) },
+            ArgumentList = { "-NoProfile", "-Command",
+                "New-Item -ItemType Junction -Path ($env:LINKS -split ';') -Target $env:TARGET -ErrorAction Stop | Out-Null" }
+        })!;
+        process.WaitForExit();
+        Assert.Equal(0, process.ExitCode);
+    }
+
+    [Theory]
+    [InlineData("alias")]
+    [InlineData(@"alias\base.vpk")]
+    public void JunctionInputCannotWriteInPlaceThroughRealPath(string input)
+    {
+        Directory.CreateDirectory(At("src"));
+        Vpk(At("src/base.vpk"), 1, "abc", new Entry("item.txt", 3));
+        Junctions("src", "alias");
+
+        var result = cli.Run("upack", "-i", input, "-o", "src");
+
+        Assert.Equal(2, result.ExitCode);
+        Assert.False(File.Exists(At("src/item.txt")));
+    }
+
+    [Fact]
+    public void JunctionInputExcludesOutputSubtreeAtRealPath()
+    {
+        Directory.CreateDirectory(At("src/out"));
+        Vpk(At("src/base.vpk"), 1, "abc", new Entry("item.txt", 3));
+        Apk(At("src/out/old.apk"), ("unexpected.txt", "skip"));
+        Junctions("src", "alias");
+
+        var result = cli.Run("upack", "-i", "alias", "-o", @"src\out", "--json");
+
+        Assert.Equal(0, result.ExitCode);
+        var item = Assert.Single(Check(result.Json, 1, 0, 0, 1, 0));
+        Assert.Equal("base.vpk", item.GetProperty("input").GetString());
+        Assert.Equal("abc", File.ReadAllText(At("src/out/item.txt")));
+        Assert.False(File.Exists(At("src/out/unexpected.txt")));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ApkRejectsEntryPointingIntoHeaderAndKeepsLaterEntry(bool preview)
+    {
+        Apk(At("fairy.apk"), ("fairy.txt", "abc"), ("valid.txt", "ok"));
+        using (var writer = new BinaryWriter(File.OpenWrite(At("fairy.apk"))))
+        {
+            // First directory entry: name length, NUL-terminated name, data offset.
+            writer.BaseStream.Position = 16 + "abcok"u8.Length + sizeof(int) + "fairy.txt\0"u8.Length;
+            writer.Write(0);
+        }
+        Put("out/fairy.txt", "original");
+
+        var item = Assert.Single(Check(Run("fairy.apk", 1, preview), 0, 1, 0, preview ? 0 : 1, 0));
+
+        Assert.Contains("fairy.txt", item.GetProperty("diagnostics").GetRawText());
+        Assert.Equal("original", Read("fairy.txt"));
+        if (preview)
+        {
+            Assert.Equal(new[] { "valid.txt" }, Paths(item, "plannedOutputs"));
+            Assert.Empty(Paths(item, "plannedOverwrites"));
+            Assert.False(File.Exists(At("out/valid.txt")));
+        }
+        else
+        {
+            Assert.Equal(2, item.GetProperty("bytesWritten").GetInt64());
+            Assert.Equal("ok", Read("valid.txt"));
+        }
+    }
+
     [Fact]
     public void JunctionsNeitherExtendTheScanNorRedirectWrites()
     {
@@ -267,16 +345,7 @@ public sealed class UpackTests : IDisposable
         Directory.CreateDirectory(At("elsewhere"));
         Apk(At("elsewhere/hidden.apk"), ("hidden", "bad"));
         Apk(At("packs/test.apk"), ("link/escape", "bad"));
-        using var process = Process.Start(new ProcessStartInfo("pwsh")
-        {
-            WorkingDirectory = cli.Root,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            ArgumentList = { "-NoProfile", "-Command",
-                "New-Item -ItemType Junction -Path packs/link,out/link -Target (Resolve-Path elsewhere) -ErrorAction Stop | Out-Null" }
-        })!;
-        process.WaitForExit();
-        Assert.Equal(0, process.ExitCode);
+        Junctions("elsewhere", "packs/link", "out/link");
         Check(Run("packs", 1), 0, 0, 1, 0, 0);
         Assert.False(File.Exists(At("elsewhere/escape")));
         Assert.False(File.Exists(At("out/hidden")));
