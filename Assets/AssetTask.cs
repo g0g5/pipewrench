@@ -3,7 +3,7 @@ namespace Pipewrench.Assets;
 // Packages publish each successful entry immediately. Model files stay staged
 // until every destination is known, so a collision can reject the entire group.
 internal sealed class AssetTask(AssetCommand batch, string source, AssetItem item,
-    HashSet<string> inputs, Dictionary<string, string> owners, CancellationToken token) : IDisposable
+    HashSet<string> inputs, CancellationToken token) : IDisposable
 {
     private sealed record Product(string Path, string Target, string? Temp);
     private readonly List<Product> products = [];
@@ -34,41 +34,24 @@ internal sealed class AssetTask(AssetCommand batch, string source, AssetItem ite
         item.Diagnostics.Add(new(code, path, message, AffectedEntries: affectedEntries));
     }
 
-    private Product Prepare(string relative)
-    {
-        token.ThrowIfCancellationRequested();
-        string path = batch.Model ? Path.Combine(Path.GetDirectoryName(item.Input)!, relative) : relative;
-        string target = OutputPaths.Target(batch.Output, path, inputs);
-        string? temp = null;
-        if (!DryRun)
-        {
-            Directory.CreateDirectory(batch.Output);
-            temp = Path.Combine(batch.Output, $".pipewrench-{Guid.NewGuid():N}.tmp");
-            using var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write);
-            temporary.Add(temp);
-        }
-        return new(Path.GetRelativePath(batch.Output, target), target, temp);
-    }
-
-    public string Stage(string relativePath)
-    {
-        if (DryRun || !batch.Model) throw new InvalidOperationException("Staging requires model conversion.");
-        var product = Prepare(relativePath);
-        products.Add(product);
-        return product.Temp!;
-    }
-
     public void Write(string relativePath, Action<Stream> write)
     {
-        Product? product = null;
+        token.ThrowIfCancellationRequested();
+        string? temp = null;
         try
         {
-            product = Prepare(relativePath);
+            string path = batch.Model ? Path.Combine(Path.GetDirectoryName(item.Input)!, relativePath) : relativePath;
+            string target = OutputPaths.Target(batch.Output, path, inputs);
             if (!DryRun)
             {
-                using var output = File.OpenWrite(product.Temp!);
+                Directory.CreateDirectory(batch.Output);
+                string stage = Path.Combine(batch.Output, $".pipewrench-{Guid.NewGuid():N}.tmp");
+                using var output = new FileStream(stage, FileMode.CreateNew, FileAccess.Write);
+                temp = stage;
+                temporary.Add(temp);
                 write(output);
             }
+            var product = new Product(Path.GetRelativePath(batch.Output, target), target, temp);
             if (batch.Model) products.Add(product);
             else Publish(product);
         }
@@ -76,7 +59,7 @@ internal sealed class AssetTask(AssetCommand batch, string source, AssetItem ite
                                       or ArgumentException or NotSupportedException or OverflowException)
         {
             Error("output_error", relativePath, ex.Message);
-            if (product?.Temp != null) Discard(product.Temp);
+            if (temp != null) Discard(temp);
         }
     }
 
@@ -86,7 +69,7 @@ internal sealed class AssetTask(AssetCommand batch, string source, AssetItem ite
         {
             foreach (var product in products)
             {
-                if (!owners.TryGetValue(product.Path, out string? previous)) continue;
+                if (batch.OwnerOf(product.Path) is not { } previous) continue;
                 item.Diagnostics.Add(new("model_output_conflict", product.Path,
                     $"{item.Input} conflicts with {previous}.", previous));
                 return;
@@ -108,10 +91,11 @@ internal sealed class AssetTask(AssetCommand batch, string source, AssetItem ite
     {
         token.ThrowIfCancellationRequested();
         var (path, target, temp) = product;
-        owners.TryGetValue(path, out string? previous);
+        string? previous = batch.OwnerOf(path);
         bool replace = File.Exists(target);
         if (DryRun)
         {
+            batch.RecordOutput(path, item.Input);
             item.PlannedOutputs!.Add(path);
             if (replace || previous != null) item.PlannedOverwrites!.Add(path);
         }
@@ -123,13 +107,13 @@ internal sealed class AssetTask(AssetCommand batch, string source, AssetItem ite
             long length = new FileInfo(temp!).Length;
             File.Move(temp!, target, overwrite: true);
             temporary.Remove(temp!);
+            batch.RecordOutput(path, item.Input);
             item.FilesWritten++;
             if (replace) item.Overwritten++;
             if (!batch.Model) item.BytesWritten += length;
         }
         if (!batch.Model && previous != null && previous != item.Input)
             item.Diagnostics.Add(new("package_overwrite", path, $"{item.Input} overwrites {previous}.", previous));
-        owners[path] = item.Input;
     }
 
     private void Discard(string path)

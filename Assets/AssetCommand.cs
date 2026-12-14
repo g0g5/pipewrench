@@ -39,6 +39,7 @@ internal sealed class AssetCommand
     private readonly List<Diagnostic> diagnostics = [];
     private readonly List<AssetItem> items = [];
     private readonly Dictionary<string, string> owners = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> plannedDirectories = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> inputs = new(StringComparer.OrdinalIgnoreCase);
 
     public string Command { get; }
@@ -54,12 +55,13 @@ internal sealed class AssetCommand
         string? input = null, output = null;
         for (int i = 1; i < args.Length; i++)
         {
+            bool hasValue = i + 1 < args.Length && !args[i + 1].StartsWith('-');
             switch (args[i])
             {
-                case "-i" or "--input" when input is null && i + 1 < args.Length:
+                case "-i" or "--input" when input is null && hasValue:
                     input = args[++i];
                     break;
-                case "-o" or "--output" when output is null && i + 1 < args.Length:
+                case "-o" or "--output" when output is null && hasValue:
                     output = args[++i];
                     break;
                 case "--dry-run": DryRun = true; break;
@@ -117,6 +119,32 @@ internal sealed class AssetCommand
         return batch.diagnostics.Count > 0 || batch.items.Any(i => i.Status is "failed" or "partial") ? 1 : 0;
     }
 
+    public string? OwnerOf(string path) => owners.GetValueOrDefault(path);
+
+    public void RecordOutput(string path, string input)
+    {
+        if (DryRun)
+        {
+            // Simulate the directories that publishing earlier products would
+            // have created. An existing directory implies all its ancestors.
+            if (plannedDirectories.Contains(path))
+                throw new IOException($"Planned output is a directory: {path}");
+
+            // Walk from the root: any parent of a conflicting file is
+            // already a planned directory, so a failed path adds nothing.
+            int separator = path.IndexOf(Path.DirectorySeparatorChar);
+            while (separator >= 0)
+            {
+                string parent = path[..separator];
+                if (owners.ContainsKey(parent))
+                    throw new IOException($"Planned output is a file: {parent}");
+                plannedDirectories.Add(parent);
+                separator = path.IndexOf(Path.DirectorySeparatorChar, separator + 1);
+            }
+        }
+        owners[path] = input;
+    }
+
     private void Execute(IAssetHandler handler, CancellationToken token)
     {
         string[] files = File.Exists(Input) ? [Input] : Scan(handler, token).ToArray();
@@ -133,7 +161,7 @@ internal sealed class AssetCommand
             token.ThrowIfCancellationRequested();
             var item = new AssetItem(Path.GetRelativePath(InputRoot, source), DryRun, Model);
             items.Add(item);
-            using var task = new AssetTask(this, source, item, inputs, owners, token);
+            using var task = new AssetTask(this, source, item, inputs, token);
             try
             {
                 if (!handler.Supports(Path.GetExtension(source)))
