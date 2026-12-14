@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using Pipewrench.Assets;
 using static Pipewrench.Tests.Upack.Packages;
 
 namespace Pipewrench.Tests.Upack;
@@ -315,6 +316,74 @@ public sealed class UpackTests : IDisposable
         Assert.Contains("sample.apk", result.Stdout);
         Assert.Contains("12", result.Stdout);
         Assert.Contains(At("out"), result.Stdout);
+    }
+
+    [Theory]
+    [InlineData("a", "a/b")]
+    [InlineData("a/b", "a")]
+    public void PreviewDetectsPlannedFileDirectoryConflictsInBothOrders(string first, string second)
+    {
+        Directory.CreateDirectory(At("packs"));
+        Apk(At("packs/1.apk"), (first, "keep"));
+        Apk(At("packs/2.apk"), (second, "conflict"));
+
+        var actual = Check(Run("packs", 1, output: "actual"), 1, 0, 1, 1, 0);
+        Assert.Equal("failed", actual[1].GetProperty("status").GetString());
+        Assert.Equal("keep", File.ReadAllText(At("actual/" + first)));
+
+        var plan = Check(Run("packs", 1, preview: true), 1, 0, 1, 0, 0);
+        Assert.False(Directory.Exists(At("out")));
+        Assert.Equal(new[] { first.Replace('/', '\\') }, Paths(plan[0], "plannedOutputs"));
+        Assert.Empty(Paths(plan[1], "plannedOutputs"));
+        Assert.Equal("failed", plan[1].GetProperty("status").GetString());
+        Assert.Contains(plan[1].GetProperty("diagnostics").EnumerateArray(),
+            d => d.GetProperty("path").GetString()!.Replace('\\', '/') == second);
+    }
+
+    [Fact]
+    public void JsonSwitchCannotSupplyMissingOutputDirectory()
+    {
+        Apk(At("sample.apk"), ("item", "content"));
+        var result = cli.Run("upack", "-i", "sample.apk", "-o", "--json");
+        Assert.Equal(2, result.ExitCode);
+        Assert.False(Directory.Exists(At("--json")));
+    }
+
+    private sealed class CancelDuringWrite(CancellationTokenSource cancellation) : IAssetHandler
+    {
+        public List<string> Started { get; } = [];
+        public bool Supports(string extension) => extension == ".apk";
+        public IEnumerable<string> Group(IReadOnlyList<string> files) => files;
+
+        public void Process(AssetTask task)
+        {
+            Started.Add(Path.GetFileName(task.Source));
+            task.Write("first", stream => stream.Write("complete"u8));
+            task.Write("second", stream =>
+            {
+                stream.Write("incomplete"u8);
+                cancellation.Cancel();
+            });
+        }
+    }
+
+    [Fact]
+    public void CancellationDuringWriteKeepsPublishedFilesCleansStageAndStopsBatch()
+    {
+        Directory.CreateDirectory(At("packs"));
+        Apk(At("packs/1.apk"), ("first", "complete"), ("second", "incomplete"));
+        Apk(At("packs/2.apk"), ("next", "skip"));
+        Put("out/second", "original");
+        using var cancellation = new CancellationTokenSource();
+        var handler = new CancelDuringWrite(cancellation);
+
+        int exit = AssetCommand.Run(["upack", "-i", At("packs"), "-o", At("out")], handler, cancellation.Token);
+
+        Assert.Equal(130, exit);
+        Assert.Equal(new[] { "1.apk" }, handler.Started);
+        Assert.Equal("complete", Read("first"));
+        Assert.Equal("original", Read("second"));
+        Assert.Equal(2, Directory.GetFileSystemEntries(At("out")).Length);
     }
 
     [Fact]
