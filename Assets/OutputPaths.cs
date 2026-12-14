@@ -2,6 +2,22 @@ namespace Pipewrench.Assets;
 
 internal static class OutputPaths
 {
+    // Resolve the deepest link, even when it is above the supplied root.
+    // On Windows the final target is the resolved path of the opened handle.
+    public static string ResolveDirectory(string directory)
+    {
+        for (var dir = new DirectoryInfo(directory); dir != null; dir = dir.Parent)
+        {
+            if (!dir.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
+            if (dir.ResolveLinkTarget(returnFinalTarget: true) is { } target)
+            {
+                string suffix = Path.GetRelativePath(dir.FullName, directory);
+                return Path.TrimEndingDirectorySeparator(Path.GetFullPath(suffix, target.FullName));
+            }
+        }
+        return directory;
+    }
+
     // Reject redirects even when they lie above a not-yet-created output directory.
     public static void CheckDirectory(string directory)
     {
