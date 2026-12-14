@@ -7,6 +7,7 @@ internal interface IAssetHandler
 {
     bool Supports(string extension);
     IEnumerable<string> Group(IReadOnlyList<string> files);
+    IEnumerable<string> CompanionCandidates(string source) => [];
     void Process(AssetTask task);
 }
 
@@ -47,6 +48,7 @@ internal sealed class AssetCommand
     public string Input { get; }
     public string Output { get; }
     public string InputRoot { get; }
+    private readonly string? inputFile;
     public bool Model => Command == "decompile";
 
     private AssetCommand(string[] args)
@@ -75,8 +77,23 @@ internal sealed class AssetCommand
         Output = Path.TrimEndingDirectorySeparator(Path.GetFullPath(output));
         if (!File.Exists(Input) && !Directory.Exists(Input))
             throw new ArgumentException($"Input not found: {Input}");
-        InputRoot = File.Exists(Input) ? Path.GetDirectoryName(Input)! : Input;
-        if (InputRoot.Equals(Output, StringComparison.OrdinalIgnoreCase))
+        // Keep Input as supplied for reporting, but use physical paths for
+        // discovery, companion lookup, exclusions and overwrite protection.
+        bool singleFile = File.Exists(Input);
+        InputRoot = OutputPaths.ResolveDirectory(singleFile ? Path.GetDirectoryName(Input)! : Input);
+        string? linkedParent = null;
+        if (singleFile)
+        {
+            inputFile = Path.Combine(InputRoot, Path.GetFileName(Input));
+            if (File.GetAttributes(inputFile).HasFlag(FileAttributes.ReparsePoint) &&
+                File.ResolveLinkTarget(inputFile, returnFinalTarget: true) is { } target)
+            {
+                inputs.Add(target.FullName);
+                linkedParent = Path.GetDirectoryName(target.FullName);
+            }
+        }
+        if (InputRoot.Equals(Output, StringComparison.OrdinalIgnoreCase) ||
+            Output.Equals(linkedParent, StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("In-place output is not allowed. Specify a separate -o directory.");
         OutputPaths.CheckDirectory(Output);
     }
@@ -147,7 +164,7 @@ internal sealed class AssetCommand
 
     private void Execute(IAssetHandler handler, CancellationToken token)
     {
-        string[] files = File.Exists(Input) ? [Input] : Scan(handler, token).ToArray();
+        string[] files = inputFile != null ? [inputFile] : Scan(handler, token).ToArray();
         inputs.UnionWith(files);
         var sources = handler.Group(files)
             .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -155,6 +172,17 @@ internal sealed class AssetCommand
             .ThenBy(f => Path.GetRelativePath(InputRoot, f), StringComparer.Ordinal)
             .ToArray();
         inputs.UnionWith(sources);
+        // Only ancestor outputs can reach sibling companions. Reserve them
+        // before any earlier task can overwrite or manufacture a dependency.
+        string outputPrefix = Path.EndsInDirectorySeparator(Output) ? Output : Output + Path.DirectorySeparatorChar;
+        if (InputRoot.StartsWith(outputPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            foreach (var source in sources)
+            {
+                token.ThrowIfCancellationRequested();
+                inputs.UnionWith(handler.CompanionCandidates(source));
+            }
+        }
         if (sources.Length == 0) diagnostics.Add(new("no_inputs", ".", "No supported inputs found."));
         foreach (var source in sources)
         {
@@ -181,7 +209,7 @@ internal sealed class AssetCommand
     private IEnumerable<string> Scan(IAssetHandler handler, CancellationToken token)
     {
         Stack<string> pending = new();
-        pending.Push(Input);
+        pending.Push(InputRoot);
         while (pending.TryPop(out var dir))
         {
             token.ThrowIfCancellationRequested();
