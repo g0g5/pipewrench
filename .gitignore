@@ -1,0 +1,23 @@
+# .NET build and test output
+[Bb]in/
+[Oo]bj/
+artifacts/
+TestResults/
+
+# Local IDE settings
+.vs/
+.idea/
+*.user
+*.suo
+*.DotSettings.user
+
+# Local environment and publish settings
+.env
+.env.*
+!.env.example
+*.pubxml
+*.pfx
+
+# Windows Explorer
+Thumbs.db
+Desktop.ini
