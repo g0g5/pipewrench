@@ -37,6 +37,19 @@ dotnet publish -c Release -r win-x64 --self-contained false -o .\artifacts\publi
 
 将整个 `artifacts\publish\` 目录复制到目标机器，并将该目录加入 `PATH`。
 
+## 安装 Agent 技能
+
+在项目目录运行 `pipewrench install-skill`，即可为 Agent 安装游戏配置管理、工具调用、资源解包和模型反编译的操作指南。加上 `--global` 可安装到用户目录，供所有项目使用。用 `--agent` 指定名称时，省略开头的点。
+
+```powershell
+pipewrench install-skill                         # .\.agents\skills\pipewrench\SKILL.md
+pipewrench install-skill --agent codex           # .\.codex\skills\pipewrench\SKILL.md
+pipewrench install-skill --global                # ~\.agents\skills\pipewrench\SKILL.md
+pipewrench install-skill --global --agent codex  # ~\.codex\skills\pipewrench\SKILL.md
+```
+
+升级 Pipewrench 后，重新运行同一命令即可用内嵌版本覆盖 `SKILL.md`。
+
 ## 当前支持范围
 
 | 功能 | 支持范围 |

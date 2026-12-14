@@ -37,6 +37,19 @@ dotnet publish -c Release -r win-x64 --self-contained false -o .\artifacts\publi
 
 Copy the entire `artifacts\publish\` directory to the target PC and add that directory to its `PATH`.
 
+## Install the agent skill
+
+Run `pipewrench install-skill` in your project to give an agent instructions for managing profiles, running tools, unpacking assets and decompiling models. To use the skill across projects, add `--global`. Pass the agent name without the leading dot.
+
+```powershell
+pipewrench install-skill                         # .\.agents\skills\pipewrench\SKILL.md
+pipewrench install-skill --agent codex           # .\.codex\skills\pipewrench\SKILL.md
+pipewrench install-skill --global                # ~\.agents\skills\pipewrench\SKILL.md
+pipewrench install-skill --global --agent codex  # ~\.codex\skills\pipewrench\SKILL.md
+```
+
+Rerun the same command after upgrading Pipewrench to replace `SKILL.md` with the bundled version.
+
 ## Current support
 
 | Feature | Scope |
