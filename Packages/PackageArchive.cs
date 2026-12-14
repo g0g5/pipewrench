@@ -4,15 +4,15 @@ internal readonly record struct PackageBlock(long Offset, long Stored, long Deco
 {
     public PackageBlock(long offset, long size) : this(offset, size, size) { }
 
-    public bool Fits(long end) =>
-        Offset >= 0 && Stored >= 0 && Stored <= end - Offset &&
+    public bool Fits(long start, long end) =>
+        Offset >= start && Stored >= 0 && Stored <= end - Offset &&
         (Stored == Decoded || Stored > 0 && Stored <= Array.MaxLength && Decoded > 0 && Decoded <= Array.MaxLength);
 }
 
 internal sealed record PackageEntry(string Name, List<PackageBlock> Blocks, string? Volume = null,
     long PreloadOffset = 0, int PreloadSize = 0);
 
-internal sealed class PackageArchive(long dataEnd)
+internal sealed class PackageArchive(long dataEnd, long dataStart = 0)
 {
     public List<PackageEntry> Entries { get; } = [];
     public byte[]? Addon { get; init; }
@@ -53,7 +53,7 @@ internal sealed class PackageArchive(long dataEnd)
                     data = volume;
                     end = volume.Length;
                 }
-                if (entry.Blocks.Any(block => !block.Fits(end)))
+                if (entry.Blocks.Any(block => !block.Fits(dataStart, end)))
                 {
                     task.Error("invalid_entry_range", entry.Volume ?? task.Source, $"Invalid or truncated data for {entry.Name}.");
                     continue;

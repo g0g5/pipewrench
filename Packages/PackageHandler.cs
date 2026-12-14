@@ -26,6 +26,25 @@ internal sealed class PackageHandler : IAssetHandler
         }
     }
 
+    public IEnumerable<string> CompanionCandidates(string source)
+    {
+        if (Path.GetExtension(source).ToLowerInvariant() is not (".vpk" or ".fpx"))
+            return [];
+        try
+        {
+            using var reader = new PackageReader(File.OpenRead(source), CancellationToken.None);
+            // Keep only volume names, including missing volumes. Otherwise a
+            // preceding package could supply new input for a later one.
+            return Vpk.Read(reader, source).Entries.Select(entry => entry.Volume)
+                .OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            // Process reports an invalid directory against its own package.
+            return [];
+        }
+    }
+
     public void Process(AssetTask task)
     {
         task.Format = Path.GetExtension(task.Source)[1..].ToLowerInvariant();
@@ -49,7 +68,7 @@ internal sealed class PackageHandler : IAssetHandler
         if (dataStart < 16 || directory < dataStart || directory > reader.BaseStream.Length)
             throw new InvalidDataException("Invalid APK directory offset.");
 
-        var archive = new PackageArchive(directory);
+        var archive = new PackageArchive(directory, dataStart);
         reader.BaseStream.Position = directory;
         for (uint i = 0; i < count; i++)
         {
