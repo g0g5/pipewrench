@@ -147,10 +147,27 @@ internal sealed class Store
 
     public Dictionary<string, Profile> Profiles { get; set; } = [];
 
+    private string? loadedToml;
+
+    private static string? ReadToml()
+    {
+        try
+        {
+            // Let another writer atomically replace the file while we read this version.
+            using var stream = File.Open(FileName, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            return reader.ReadToEnd();
+        }
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
+    }
+
     public static Store Load()
     {
-        if (!File.Exists(FileName)) return new();
-        var store = TomlSerializer.Deserialize<Store>(File.ReadAllText(FileName), Options)!;
+        var toml = ReadToml();
+        if (toml == null) return new();
+        var store = TomlSerializer.Deserialize<Store>(toml, Options)!;
+        store.loadedToml = toml;
         foreach (var (id, profile) in store.Profiles)
         {
             if (id != profile.Id) throw new InvalidDataException($"Profile id mismatch: {id}");
@@ -167,7 +184,22 @@ internal sealed class Store
         try
         {
             File.WriteAllText(temp, toml);
-            File.Move(temp, FileName, overwrite: true);
+            // Serialize only the compare-and-replace, never a form or stdin read.
+            using var mutex = new Mutex("Pipewrench.Profiles", new NamedWaitHandleOptions
+            {
+                CurrentUserOnly = true,
+                CurrentSessionOnly = false
+            });
+            try { mutex.WaitOne(); }
+            catch (AbandonedMutexException) { /* Ownership transferred; compare against disk below. */ }
+            try
+            {
+                if (ReadToml() != loadedToml)
+                    throw new IOException("Conflict: profiles.toml changed in another process. Retry the command.");
+                File.Move(temp, FileName, overwrite: true);
+                loadedToml = toml;
+            }
+            finally { mutex.ReleaseMutex(); }
         }
         finally { File.Delete(temp); }
     }
