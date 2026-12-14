@@ -79,7 +79,7 @@ internal sealed class AssetCommand
         OutputPaths.CheckDirectory(Output);
     }
 
-    public static int Run(string[] args, IAssetHandler handler)
+    public static int Run(string[] args, IAssetHandler handler, CancellationToken token = default)
     {
         bool json = args.Contains("--json");
         AssetCommand batch;
@@ -91,7 +91,7 @@ internal sealed class AssetCommand
             return 2;
         }
 
-        using var cancellation = new CancellationTokenSource();
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
         void Cancel(object? sender, ConsoleCancelEventArgs e)
         {
             e.Cancel = true;
