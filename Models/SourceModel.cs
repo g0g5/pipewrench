@@ -8,10 +8,19 @@ internal abstract partial class SourceModel
     protected bool animationDataAvailable = true;
     internal abstract bool ContainsMesh { get; }
 
+    internal static readonly string[] VtxExtensions = [".dx11.vtx", ".dx90.vtx", ".dx80.vtx", ".sw.vtx", ".vtx"];
+    internal static readonly string[] LegacyVtxExtensions = [".dx80.vtx", ".dx7_2bone.vtx", ".vtx"];
+
+    internal static bool IsTextureFile(SourceMdlFileData10 header) =>
+        header is { textureCount: > 0, boneCount: 0, sequenceCount: 0, bodyPartCount: 0 };
+
+    internal static bool ValidGoldHeader(SourceMdlFileData10 header) =>
+        header.fileSize >= 244 && header.fileSize <= header.theActualFileSize &&
+        header.sequenceGroupCount >= 0 && header.sequenceGroupCount <= header.fileSize / 104;
+
     internal static IEnumerable<(string File, int Group)> GoldCompanions(string path, SourceMdlFileData10 header)
     {
-        if (header.fileSize < 244 || header.fileSize > header.theActualFileSize ||
-            header.sequenceGroupCount < 0 || header.sequenceGroupCount > header.fileSize / 104)
+        if (!ValidGoldHeader(header))
             throw new InvalidDataException("Invalid GoldSrc model size or sequence group count.");
         string prefix = Path.ChangeExtension(path, null);
         for (int i = 1; i < header.sequenceGroupCount; i++)
@@ -38,7 +47,14 @@ internal abstract partial class SourceModel
             case SourceMdlFileData10 gold:
                 if (!ReadGoldCompanions(gold)) return;
                 break;
-            case SourceMdlFileData06 or SourceMdlFileData53: // Data is embedded.
+            case SourceMdlFileData06:
+                break;
+            case SourceMdlFileData53 embedded:
+                if (meshReady)
+                {
+                    meshReady = ReadEmbedded(embedded.vtxOffset, "VTX", ReadVtxFile_Internal);
+                    meshReady &= ReadEmbedded(embedded.vvdOffset, "VVD", ReadVvdFile_Internal);
+                }
                 break;
             default:
                 string physics = Path.ChangeExtension(task.Source, ".phy");
@@ -86,9 +102,7 @@ internal abstract partial class SourceModel
 
     private bool ReadVtx()
     {
-        string[] extensions = Version == 2531
-            ? [".dx80.vtx", ".dx7_2bone.vtx", ".vtx"]
-            : [".dx11.vtx", ".dx90.vtx", ".dx80.vtx", ".sw.vtx", ".vtx"];
+        string[] extensions = Version == 2531 ? LegacyVtxExtensions : VtxExtensions;
         string? mismatch = null;
         string reason = "No VTX file found.";
         foreach (string extension in extensions)
@@ -117,6 +131,22 @@ internal abstract partial class SourceModel
         task.Dependency(missing);
         task.Error("invalid_vtx", missing, reason);
         return false;
+    }
+
+    private bool ReadEmbedded(int offset, string format, Action read)
+    {
+        try
+        {
+            if (offset <= 0) throw new InvalidDataException("Missing embedded mesh data.");
+            theInputFileReader.BaseStream.Position = offset;
+            read();
+            return true;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        {
+            task.Error("invalid_mdl_dependency", task.Source, $"{format}: {ex.Message}");
+            return false;
+        }
     }
 
     private bool ReadCompanion(string path, Action read)

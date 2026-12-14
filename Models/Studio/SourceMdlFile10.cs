@@ -461,7 +461,7 @@ internal class SourceMdlFile10
 			{
 				SourceMdlTexture10 aTexture = new SourceMdlTexture10();
 				byte[] bytes = theInputFileReader.ReadBytes(64);
-				aTexture.theFileName = Encoding.Default.GetString(bytes);
+				aTexture.theFileName = CodePagesEncodingProvider.Instance.GetEncoding(0)!.GetString(bytes);
 				aTexture.theFileName = aTexture.theFileName.Trim(new char[1]);
 				aTexture.flags = theInputFileReader.ReadInt32();
 				aTexture.width = theInputFileReader.ReadUInt32();

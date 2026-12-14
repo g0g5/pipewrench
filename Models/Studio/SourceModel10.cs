@@ -184,8 +184,8 @@ internal class SourceModel10 : SourceModel06
 		}
 		SourceMdlFile10 textureMdlFile = new SourceMdlFile10(theInputFileReader, theTextureMdlFileData10);
 		textureMdlFile.ReadMdlHeader();
-		if (theTextureMdlFileData10.textureCount <= 0)
-			throw new InvalidDataException("External texture MDL has no textures.");
+		if (!IsTextureFile(theTextureMdlFileData10))
+			throw new InvalidDataException("Expected a GoldSrc texture-only MDL.");
 		textureMdlFile.ReadTextures();
 		textureMdlFile.ReadSkins();
 		if (theMdlFileData.theTextures == null)
