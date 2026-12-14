@@ -259,6 +259,28 @@ public sealed class UpackTests : IDisposable
         Assert.Equal("raw", File.ReadAllText(At("packs/b_000.vpk")));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void EarlierPackageCannotSupplyMissingVolumeToLaterPackage(bool preview)
+    {
+        Directory.CreateDirectory(At("src"));
+        Apk(At("src/a.apk"), (@"src\b_000.vpk", "new"));
+        Vpk(At("src/b_dir.vpk"), 1, "", new Entry("copy.txt", 3, 0, 0));
+
+        var items = Check(Run("src", 1, preview, output: "."), 0, 0, 2, 0, 0);
+
+        Assert.Equal("a.apk", items[0].GetProperty("input").GetString());
+        Assert.Equal("b_dir.vpk", items[1].GetProperty("input").GetString());
+        Assert.Contains(items[1].GetProperty("diagnostics").EnumerateArray(),
+            d => d.GetProperty("code").GetString() == "missing_volume" &&
+                 d.GetProperty("path").GetString() == "b_000.vpk");
+        if (preview)
+            Assert.All(items, item => Assert.Empty(Paths(item, "plannedOutputs")));
+        Assert.False(File.Exists(At("src/b_000.vpk")));
+        Assert.False(File.Exists(At("copy.txt")));
+    }
+
     private void Junctions(string target, params string[] links)
     {
         using var process = Process.Start(new ProcessStartInfo("pwsh")
