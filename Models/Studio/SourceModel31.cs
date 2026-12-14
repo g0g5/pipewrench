@@ -137,6 +137,7 @@ internal class SourceModel31 : SourceModel2531
 			throw new InvalidDataException("Invalid VTX LOD or body part count.");
 		vtxFile.ReadSourceVtxBodyParts();
 		vtxFile.ReadSourceVtxMaterialReplacementLists();
+		VtxIntegrity.Validate(data, theMdlFileData.theBodyParts);
 		theVtxFileData = data;
 	}
 

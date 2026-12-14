@@ -2718,16 +2718,6 @@ internal class SourceMdlFile53
 		theInputFileReader.BaseStream.Seek(theMdlFileData.phyOffset, SeekOrigin.Begin);
 	}
 
-	public void SetReaderToVtxOffset()
-	{
-		theInputFileReader.BaseStream.Seek(theMdlFileData.vtxOffset, SeekOrigin.Begin);
-	}
-
-	public void SetReaderToVvdOffset()
-	{
-		theInputFileReader.BaseStream.Seek(theMdlFileData.vvdOffset, SeekOrigin.Begin);
-	}
-
 	public void CreateFlexFrameList()
 	{
 		theMdlFileData.theFlexFrames = new List<FlexFrame>();

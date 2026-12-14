@@ -14,19 +14,7 @@ internal class SourceVtxFile07
 
 	private SourceVtxFileData07 theVtxFileData;
 
-	private SourceVtxMesh07 theFirstMeshWithStripGroups;
-
-	private long theFirstMeshWithStripGroupsInputFileStreamPosition;
-
-	// Vertices immediately after the 25-byte group records leave no room for topology fields.
-	private bool HasPackedVertices() =>
-		theFirstMeshWithStripGroups.theVtxStripGroups[0].vertexOffset == 25L * theFirstMeshWithStripGroups.stripGroupCount;
-
-	private SourceVtxMesh07 theSecondMeshWithStripGroups;
-
-	private long theExpectedStartOfDataAfterFirstStripGroupList;
-
-	private long theStartOfStripGroupVtxStrips;
+	private readonly List<(long Offset, SourceVtxModelLod07 Lod, SourceVtxMesh07 Mesh)> groupTables = [];
 
 	private bool theStripGroupAndStripUseExtraFields;
 
@@ -57,23 +45,29 @@ internal class SourceVtxFile07
 		{
 			return;
 		}
-		theFirstMeshWithStripGroups = null;
-		theFirstMeshWithStripGroupsInputFileStreamPosition = -1L;
-		theSecondMeshWithStripGroups = null;
-		theStartOfStripGroupVtxStrips = -1L;
-		theExpectedStartOfDataAfterFirstStripGroupList = -1L;
-		theStripGroupAndStripUseExtraFields = false;
-		checked
+		theInputFileReader.BaseStream.Position = checked(theVtxFileOffsetStart + theVtxFileData.bodyPartOffset);
+		ReadSourceVtxBodyParts_Internal();
+		if (groupTables.Count == 0) return;
+
+		// Version 7 has no explicit layout flag. The group table ends at the
+		// next mesh's group table or the first vertex, index or strip payload.
+		// Resolve the stride before interpreting a second group's offsets.
+		groupTables.Sort((left, right) => left.Offset.CompareTo(right.Offset));
+		var first = groupTables[0];
+		long end = groupTables.Count > 1 ? groupTables[1].Offset : theInputFileReader.BaseStream.Length;
+		theInputFileReader.BaseStream.Position = first.Offset;
+		for (int i = 0; i < 3; i++)
 		{
-			theInputFileReader.BaseStream.Seek(theVtxFileOffsetStart + theVtxFileData.bodyPartOffset, SeekOrigin.Begin);
-			ReadSourceVtxBodyParts_Internal();
-			if (theSecondMeshWithStripGroups == null && theStartOfStripGroupVtxStrips != -1 && !HasPackedVertices() && theExpectedStartOfDataAfterFirstStripGroupList != theStartOfStripGroupVtxStrips)
-			{
-				theStripGroupAndStripUseExtraFields = true;
-				theInputFileReader.BaseStream.Seek(theVtxFileOffsetStart + theVtxFileData.bodyPartOffset, SeekOrigin.Begin);
-				ReadSourceVtxBodyParts_Internal();
-			}
+			int count = theInputFileReader.ReadInt32();
+			int offset = theInputFileReader.ReadInt32();
+			if (count > 0) end = Math.Min(end, first.Offset + offset);
 		}
+		long bytes = end - first.Offset;
+		if (bytes < 25L * first.Mesh.stripGroupCount)
+			throw new InvalidDataException("VTX strip group table overlaps its data.");
+		theStripGroupAndStripUseExtraFields = bytes >= 33L * first.Mesh.stripGroupCount;
+		foreach (var table in groupTables)
+			ReadSourceVtxStripGroups(table.Offset, table.Lod, table.Mesh);
 	}
 
 	public void ReadSourceVtxMaterialReplacementLists()
@@ -190,59 +184,19 @@ internal class SourceVtxFile07
 				aMesh.stripGroupOffset = theInputFileReader.ReadInt32();
 				aMesh.flags = theInputFileReader.ReadByte();
 				aModelLod.theVtxMeshes.Add(aMesh);
-				long inputFileStreamPosition = theInputFileReader.BaseStream.Position;
 				if (aMesh.stripGroupCount > 0 && aMesh.stripGroupOffset != 0)
 				{
-					if (theFirstMeshWithStripGroups == null)
-					{
-						theFirstMeshWithStripGroups = aMesh;
-						theFirstMeshWithStripGroupsInputFileStreamPosition = meshInputFileStreamPosition;
-						AnalyzeVtxStripGroups(meshInputFileStreamPosition, aMesh);
-					}
-					else if (theSecondMeshWithStripGroups == null)
-					{
-						theSecondMeshWithStripGroups = aMesh;
-						if (!HasPackedVertices() && theExpectedStartOfDataAfterFirstStripGroupList != meshInputFileStreamPosition + aMesh.stripGroupOffset)
-						{
-							theStripGroupAndStripUseExtraFields = true;
-							ReadSourceVtxStripGroups(theFirstMeshWithStripGroupsInputFileStreamPosition, aModelLod, theFirstMeshWithStripGroups);
-						}
-					}
-					ReadSourceVtxStripGroups(meshInputFileStreamPosition, aModelLod, aMesh);
+					groupTables.Add((meshInputFileStreamPosition + aMesh.stripGroupOffset, aModelLod, aMesh));
 				}
-				theInputFileReader.BaseStream.Seek(inputFileStreamPosition, SeekOrigin.Begin);
 			}
 		}
 	}
 
-	private void AnalyzeVtxStripGroups(long meshInputFileStreamPosition, SourceVtxMesh07 aMesh)
+	private void ReadSourceVtxStripGroups(long groupOffset, SourceVtxModelLod07 aModelLod, SourceVtxMesh07 aMesh)
 	{
 		checked
 		{
-			theInputFileReader.BaseStream.Seek(meshInputFileStreamPosition + aMesh.stripGroupOffset, SeekOrigin.Begin);
-			aMesh.theVtxStripGroups = new List<SourceVtxStripGroup07>();
-			int num = aMesh.stripGroupCount - 1;
-			for (int j = 0; j <= num; j++)
-			{
-				SourceVtxStripGroup07 aStripGroup = new SourceVtxStripGroup07();
-				aStripGroup.vertexCount = theInputFileReader.ReadInt32();
-				aStripGroup.vertexOffset = theInputFileReader.ReadInt32();
-				aStripGroup.indexCount = theInputFileReader.ReadInt32();
-				aStripGroup.indexOffset = theInputFileReader.ReadInt32();
-				aStripGroup.stripCount = theInputFileReader.ReadInt32();
-				aStripGroup.stripOffset = theInputFileReader.ReadInt32();
-				aStripGroup.flags = theInputFileReader.ReadByte();
-				aMesh.theVtxStripGroups.Add(aStripGroup);
-			}
-			theExpectedStartOfDataAfterFirstStripGroupList = theInputFileReader.BaseStream.Position;
-		}
-	}
-
-	private void ReadSourceVtxStripGroups(long meshInputFileStreamPosition, SourceVtxModelLod07 aModelLod, SourceVtxMesh07 aMesh)
-	{
-		checked
-		{
-			theInputFileReader.BaseStream.Seek(meshInputFileStreamPosition + aMesh.stripGroupOffset, SeekOrigin.Begin);
+			theInputFileReader.BaseStream.Position = groupOffset;
 			aMesh.theVtxStripGroups = new List<SourceVtxStripGroup07>();
 			int num = aMesh.stripGroupCount - 1;
 			for (int j = 0; j <= num; j++)
@@ -333,10 +287,6 @@ internal class SourceVtxFile07
 	{
 		checked
 		{
-			if (theStartOfStripGroupVtxStrips == -1)
-			{
-				theStartOfStripGroupVtxStrips = stripGroupInputFileStreamPosition + aStripGroup.stripOffset;
-			}
 			theInputFileReader.BaseStream.Seek(stripGroupInputFileStreamPosition + aStripGroup.stripOffset, SeekOrigin.Begin);
 			aStripGroup.theVtxStrips = new List<SourceVtxStrip07>();
 			int num = aStripGroup.stripCount - 1;

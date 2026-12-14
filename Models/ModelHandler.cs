@@ -6,27 +6,50 @@ internal sealed class ModelHandler : IAssetHandler
 {
     public bool Supports(string extension) => extension.Equals(".mdl", StringComparison.OrdinalIgnoreCase);
 
+    public IEnumerable<string> CompanionCandidates(string source)
+    {
+        foreach (var suffix in SourceModel.VtxExtensions.Union(SourceModel.LegacyVtxExtensions))
+            yield return Path.ChangeExtension(source, suffix);
+        yield return Path.ChangeExtension(source, ".ani");
+        yield return Path.ChangeExtension(source, ".phy");
+        yield return Path.ChangeExtension(source, ".vvd");
+    }
+
     public IEnumerable<string> Group(IReadOnlyList<string> files)
     {
         if (files.Count < 2) return files;
 
+        HashSet<string> sequences = new(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> textures = new(StringComparer.OrdinalIgnoreCase);
         HashSet<string> dependencies = new(StringComparer.OrdinalIgnoreCase);
+        List<(string Path, SourceMdlFileData10 Header)> models = [];
         foreach (string path in files)
         {
             try
             {
                 using var reader = new BinaryReader(File.OpenRead(path), System.Text.Encoding.ASCII);
-                if (reader.ReadUInt32() != 0x54534449 || reader.ReadInt32() != 10) continue;
+                uint signature = reader.ReadUInt32();
+                if (reader.ReadInt32() != 10) continue;
+                if (signature == 0x51534449) sequences.Add(path); // IDSQ
+                if (signature != 0x54534449) continue; // IDST
                 reader.BaseStream.Position = 0;
                 var header = new SourceMdlFileData10();
                 new SourceMdlFile10(reader, header).ReadMdlHeader();
-                foreach (var (file, _) in SourceModel.GoldCompanions(path, header))
-                    dependencies.Add(file);
+                if (SourceModel.IsTextureFile(header))
+                    textures.Add(path);
+                else
+                    models.Add((path, header));
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 // Leave unreadable candidates in the batch for individual diagnostics.
             }
+        }
+        foreach (var (path, header) in models)
+        {
+            if (!SourceModel.ValidGoldHeader(header)) continue;
+            foreach (var (file, group) in SourceModel.GoldCompanions(path, header))
+                if ((group == 0 ? textures : sequences).Contains(file)) dependencies.Add(file);
         }
         return files.Where(file => !dependencies.Contains(file));
     }

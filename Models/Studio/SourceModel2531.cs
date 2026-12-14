@@ -156,6 +156,7 @@ internal class SourceModel2531 : SourceModel10
 		if (data.lodCount <= 0 || data.lodCount > SourceConstants.MAX_NUM_LODS || data.bodyPartCount != theMdlFileData.bodyPartCount)
 			throw new InvalidDataException("Invalid VTX LOD or body part count.");
 		vtxFile.ReadSourceVtxBodyParts();
+		VtxIntegrity.Validate(data, theMdlFileData.theBodyParts);
 		theVtxFileData = data;
 	}
 

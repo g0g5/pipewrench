@@ -177,6 +177,7 @@ internal class SourceModel52 : SourceModel49
 			vtxFile.ReadSourceVtxBodyParts();
 		}
 		vtxFile.ReadSourceVtxMaterialReplacementLists();
+		VtxIntegrity.Validate(data, theMdlFileData.theBodyParts);
 		theVtxFileData = data;
 	}
 

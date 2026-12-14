@@ -117,16 +117,6 @@ internal class SourceModel53 : SourceModel49
 			mdlFile.SetReaderToPhyOffset();
 			ReadPhyFile_Internal();
 		}
-		if (theMdlFileData.vtxOffset > 0)
-		{
-			mdlFile.SetReaderToVtxOffset();
-			ReadVtxFile_Internal();
-		}
-		if (theMdlFileData.vvdOffset > 0)
-		{
-			mdlFile.SetReaderToVvdOffset();
-			ReadVvdFile_Internal();
-		}
 		mdlFile.CreateFlexFrameList();
 		Common.ProcessTexturePaths(theMdlFileData.theTexturePaths, theMdlFileData.theTextures, theMdlFileData.theModifiedTexturePaths, theMdlFileData.theModifiedTextureFileNames);
 	}
@@ -153,17 +143,15 @@ internal class SourceModel53 : SourceModel49
 
 	protected override void ReadVtxFile_Internal()
 	{
-		if (theVtxFileData == null)
-		{
-			theVtxFileData = new SourceVtxFileData07();
-		}
-		SourceVtxFile07 vtxFile = new SourceVtxFile07(theInputFileReader, theVtxFileData, theInputFileReader.BaseStream.Position);
+		var data = new SourceVtxFileData07();
+		var vtxFile = new SourceVtxFile07(theInputFileReader, data, theInputFileReader.BaseStream.Position);
 		vtxFile.ReadSourceVtxHeader();
-		if (theVtxFileData.lodCount > 0)
-		{
-			vtxFile.ReadSourceVtxBodyParts();
-		}
+		if (data.lodCount <= 0 || data.lodCount > SourceConstants.MAX_NUM_LODS || data.bodyPartCount != theMdlFileData.bodyPartCount)
+			throw new InvalidDataException("Invalid VTX LOD or body part count.");
+		vtxFile.ReadSourceVtxBodyParts();
 		vtxFile.ReadSourceVtxMaterialReplacementLists();
+		VtxIntegrity.Validate(data, theMdlFileData.theBodyParts);
+		theVtxFileData = data;
 	}
 
 	protected override void ReadVvdFile_Internal()
