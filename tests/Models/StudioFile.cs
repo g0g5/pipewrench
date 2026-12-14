@@ -40,6 +40,8 @@ internal sealed class StudioFile(int length)
         return file.data;
     }
 
+    public static Encoding WindowsAnsi => CodePagesEncodingProvider.Instance.GetEncoding(0) ?? Encoding.UTF8;
+
     public static byte[] Gold(string name, string? texture, string mesh = "body",
         bool separateSequence = false, bool textureOnly = false, byte red = 150)
     {
@@ -55,7 +57,7 @@ internal sealed class StudioFile(int length)
         if (texture != null)
         {
             file.Ints(180, 1, textureInfo, pixels, 1, 1, pixels - 4);
-            file.Text(textureInfo, texture);
+            WindowsAnsi.GetBytes(texture, file.data.AsSpan(textureInfo, 64));
             file.Ints(textureInfo + 68, 4, 4, pixels);
             for (byte i = 0; i < 16; i++) file.data[pixels + i] = i;
             file.data[pixels + 16] = red;
@@ -171,6 +173,42 @@ internal sealed class StudioFile(int length)
         file.Float(64 + 48 + 16, 1.25f);
         file.Float(64 + 96 + 20, 2);
         return file.data;
+    }
+
+    public static byte[] ExtendedVtx(int padding)
+    {
+        const int mesh = 80, groups = mesh + 9, strips = groups + 2 * 33;
+        const int vertices = strips + 2 * 35, indices = vertices + 2 * 27;
+        var file = new StudioFile(indices + 12 + padding);
+        Vtx(lods: 1).AsSpan(0, mesh).CopyTo(file.data);
+        file.Ints(mesh, 2, 9);
+        for (int i = 0; i < 2; i++)
+        {
+            int group = groups + 33 * i, strip = strips + 35 * i;
+            int firstVertex = vertices + 27 * i, firstIndex = indices + 6 * i;
+            file.Ints(group, 3, firstVertex - group, 3, firstIndex - group, 1, strip - group);
+            file.Ints(strip, 3, 0, 3, 0);
+            file.Shorts(strip + 16, 1);
+            file.data[strip + 18] = 1;
+            for (short j = 0; j < 3; j++)
+            {
+                int vertex = firstVertex + 9 * j;
+                file.data[vertex + 3] = 1;
+                file.Shorts(vertex + 4, j);
+            }
+            file.Shorts(firstIndex, 0, 1, 2);
+        }
+        return file.data;
+    }
+
+    public static byte[] BrokenVtx(bool invalidIndex)
+    {
+        var bytes = Vtx();
+        if (invalidIndex)
+            bytes[130] = 3; // First group's first originalMeshVertexIndex, outside the three vertices.
+        else
+            bytes[52] = 0; // Body part no longer contains the MDL's model.
+        return bytes;
     }
 
     public static byte[] Vtx(bool matching = true, int lods = 2)

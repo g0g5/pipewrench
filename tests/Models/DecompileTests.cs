@@ -68,6 +68,96 @@ public sealed class DecompileTests : IDisposable
         Assert.Equal(expected.Order(), files.Order());
     }
 
+    private static string GoldenDirectory([System.Runtime.CompilerServices.CallerFilePath] string file = "") =>
+        Path.Combine(Path.GetDirectoryName(file)!, "Golden");
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ProtectsLaterModelDependenciesBeforeProcessingFirstModel(bool preview)
+    {
+        var vvd = StudioFile.Vvd();
+        Put(@"out\src\a.mdl", StudioFile.Gold("a", @"src\mug.vvd"));
+        Put(@"out\src\mug.mdl", StudioFile.Source("mug"));
+        Put(@"out\src\mug.vvd", vvd);
+        Put(@"out\src\mug.dx90.vtx", StudioFile.Vtx());
+
+        var items = Run(1, @"out\src", preview);
+        Assert.Equal(vvd, File.ReadAllBytes(Full(@"out\src\mug.vvd")));
+        Assert.Contains(items[0].GetProperty("status").GetString(), new[] { "partial", "failed" });
+        Mentions(items[0], "mug.vvd");
+        Item(items[1], "mug.mdl", 49, preview ? "planned" : "succeeded");
+        if (preview)
+        {
+            Assert.Empty(items[0].GetProperty("plannedOverwrites").EnumerateArray());
+            Assert.DoesNotContain(items[0].GetProperty("plannedOutputs").EnumerateArray(),
+                p => string.Equals(p.GetString(), @"src\mug.vvd", StringComparison.OrdinalIgnoreCase));
+        }
+        else Assert.Contains("ceramic", Read("cup.smd"));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(120)]
+    public void ExtendedVtxStripsUseBothGroupsRegardlessOfPadding(int padding)
+    {
+        Put(@"models\mug.mdl", StudioFile.Source("mug"));
+        Put(@"models\mug.vvd", StudioFile.Vvd());
+        Put(@"models\mug.dx90.vtx", StudioFile.ExtendedVtx(padding));
+        Item(Assert.Single(Run(0).EnumerateArray()), "mug.mdl", 49, "succeeded");
+
+        // Both extended strip groups describe the same triangle as the reference model.
+        var reference = File.ReadAllText(Path.Combine(GoldenDirectory(), "mug", "cup.smd"));
+        var start = reference.IndexOf("triangles", StringComparison.Ordinal);
+        var triangle = reference[reference.IndexOf("ceramic", StringComparison.Ordinal)..
+            reference.LastIndexOf("end", StringComparison.Ordinal)];
+        var actual = Read("cup.smd");
+        Assert.Contains("triangles", actual);
+        Assert.Equal(reference[start..].Replace("end", triangle + "end"),
+            actual[actual.IndexOf("triangles", StringComparison.Ordinal)..]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BrokenVtxDoesNotPublishAnEmptyOrInvalidMesh(bool invalidIndex)
+    {
+        Put(@"models\mug.mdl", StudioFile.Source("mug"));
+        Put(@"models\mug.vvd", StudioFile.Vvd());
+        Put(@"models\mug.dx90.vtx", StudioFile.BrokenVtx(invalidIndex));
+        Put(@"out\cup.smd", "previous"u8.ToArray());
+        Item(Assert.Single(Run(1).EnumerateArray()), "mug.mdl", 49, "partial");
+        Assert.Equal("previous", Read("cup.smd"));
+        Assert.Contains(@"mug_anims\idle.smd", Read("mug.qc"));
+        Assert.Contains("time 0", Read(@"mug_anims\idle.smd"));
+    }
+
+    [Fact]
+    public void IndependentModelCannotSatisfyGoldSequenceDependency()
+    {
+        Put(@"models\actor.mdl", StudioFile.Gold("actor", null, separateSequence: true));
+        Put(@"models\actorT.mdl", StudioFile.Gold("actorT", "shirt.bmp", textureOnly: true));
+        Put(@"models\actor01.mdl", StudioFile.Source("pure", mesh: false, version: 48));
+        var items = Run(1);
+        Assert.Equal(2, items.GetArrayLength());
+        Item(items[0], "actor.mdl", 10, "failed");
+        Mentions(items[0], "actor01.mdl");
+        Item(items[1], "actor01.mdl", 48, "succeeded");
+        Assert.Contains(@"actor01_anims\idle.smd", Read("actor01.qc"));
+    }
+
+    [Fact]
+    public void GoldTextureNameUsesWindowsAnsiInModelAndUtf8InSmd()
+    {
+        var encoding = StudioFile.WindowsAnsi;
+        var texture = new[] { "木头.bmp", "café.bmp", "дерево.bmp", "©.bmp" }
+            .First(name => encoding.GetString(encoding.GetBytes(name)) == name);
+        Put(@"models\deskT.mdl", StudioFile.Gold("deskT", texture));
+        Item(Assert.Single(Run(0).EnumerateArray()), "deskT.mdl", 10, "succeeded");
+        Assert.True(File.Exists(Full(Path.Combine("out", texture))));
+        Assert.Contains(texture, Read("body.smd"));
+    }
+
     // Complete outputs from Crowbar 0.74 with fresh settings and these exact binary inputs.
     [Theory]
     [InlineData("actor")]
@@ -100,9 +190,6 @@ public sealed class DecompileTests : IDisposable
             else
                 Assert.Equal(WithoutCredit(expected), WithoutCredit(actual));
         }
-
-        static string GoldenDirectory([System.Runtime.CompilerServices.CallerFilePath] string file = "") =>
-            Path.Combine(Path.GetDirectoryName(file)!, "Golden");
 
         static string WithoutCredit(byte[] bytes)
         {
