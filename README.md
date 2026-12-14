@@ -37,6 +37,19 @@ dotnet publish -c Release -r win-x64 --self-contained false -o .\artifacts\publi
 
 Copy the entire `artifacts\publish\` directory to the target PC and add that directory to its `PATH`.
 
+## Command help
+
+Use `-h` or `--help` to see the available commands, or add either flag after a command or action to see its arguments and options.
+
+```powershell
+pipewrench --help
+pipewrench upack -h
+pipewrench help upack          # Same as pipewrench upack -h
+pipewrench tool add --help
+```
+
+Help prints plain text and exits with code 0 without running the command, even with `--json`. In `pipewrench run hammer -- --help`, the `--help` flag goes to Hammer.
+
 ## Install the agent skill
 
 Run `pipewrench install-skill` in your project to give an agent instructions for managing profiles, running tools, unpacking assets and decompiling models. To use the skill across projects, add `--global`. Pass the agent name without the leading dot.

@@ -37,6 +37,19 @@ dotnet publish -c Release -r win-x64 --self-contained false -o .\artifacts\publi
 
 将整个 `artifacts\publish\` 目录复制到目标机器，并将该目录加入 `PATH`。
 
+## 查看命令帮助
+
+用 `-h` 或 `--help` 查看命令总览。将任一选项放在命令或具体操作之后，即可查看相应的参数和选项。
+
+```powershell
+pipewrench --help
+pipewrench upack -h
+pipewrench help upack          # 等同于 pipewrench upack -h
+pipewrench tool add --help
+```
+
+查看帮助时，Pipewrench 输出纯文本并以退出码 0 结束，不执行命令。即使同时指定 `--json`，帮助仍以纯文本显示。在 `pipewrench run hammer -- --help` 中，`--help` 会传给 Hammer。
+
 ## 安装 Agent 技能
 
 在项目目录运行 `pipewrench install-skill`，即可为 Agent 安装游戏配置管理、工具调用、资源解包和模型反编译的操作指南。加上 `--global` 可安装到用户目录，供所有项目使用。用 `--agent` 指定名称时，省略开头的点。

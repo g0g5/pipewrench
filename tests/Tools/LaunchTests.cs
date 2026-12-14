@@ -24,12 +24,12 @@ public sealed class LaunchTests : ToolScenario
         }, "tool", "add", "-p", "mod");
         Write(new { args = new[] { "${toolDir}", "${profileId}", "a b" }, env = new { BIN = "${toolDir}" } },
             "tool", "edit", "build", "-p", "mod");
-        var launch = Success(Cli.Run("run", "build", "--dry-run", "--json", "--", "--json", "--wait", "", "a\"b")).Json;
+        var launch = Success(Cli.Run("run", "build", "--dry-run", "--json", "--", "--json", "--wait", "-h", "--help", "", "a\"b")).Json;
         var bin = Path.GetDirectoryName(exe)!;
         Assert.Equal(exe, launch.GetProperty("path").GetString());
         Assert.Equal(bin, launch.GetProperty("workingDir").GetString());
         Assert.Equal("wait", launch.GetProperty("mode").GetString());
-        Assert.Equal(new[] { bin, "mod", "a b", "--json", "--wait", "", "a\"b" },
+        Assert.Equal(new[] { bin, "mod", "a b", "--json", "--wait", "-h", "--help", "", "a\"b" },
             launch.GetProperty("args").Deserialize<string[]>());
         var env = launch.GetProperty("env");
         Assert.Equal(3, env.EnumerateObject().Count());
