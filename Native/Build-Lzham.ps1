@@ -16,9 +16,20 @@ try {
     $limits = [regex]::Matches($text, 'const \w+\s+([A-Z0-9]+_(?:MIN|MAX))\s*=')
     $undef = ($limits | ForEach-Object { '#undef ' + $_.Groups[1].Value }) -join [Environment]::NewLine
     $text.Replace('#pragma once', "#pragma once" + [Environment]::NewLine + $undef) | Set-Content $header
-    $files = (Get-ChildItem lzhamdecomp\*.cpp,lzhamcomp\*.cpp -Exclude '*pthreads*').FullName
-    cl /nologo /O2 /MT /LD /EHsc /MP /DWIN32 /DLZHAM_EXPORTS /D_CRT_SECURE_NO_WARNINGS /Iinclude /Ilzhamdecomp /Ilzhamcomp $files lzhamdll\lzham_api.cpp /link /out:lzham_alpha8.dll
-    if ($LASTEXITCODE) { throw 'LZHAM build failed.' }
+    $files = Get-ChildItem lzhamdecomp\*.cpp,lzhamcomp\*.cpp -Exclude '*pthreads*'
+    $objects = $files | ForEach-Object { $_.BaseName + '.obj' }
+    $flags = '/nologo /O2 /MT /EHsc /MP /DWIN32 /D_CRT_SECURE_NO_WARNINGS /Iinclude /Ilzhamdecomp /Ilzhamcomp'.Split(' ')
+    cl @flags /c $files.FullName
+    if ($LASTEXITCODE) { throw 'LZHAM compilation failed.' }
+    cl @flags /LD /DLZHAM_EXPORTS lzhamdll\lzham_api.cpp $objects /link /out:lzham_alpha8.dll
+    if ($LASTEXITCODE) { throw 'LZHAM DLL link failed.' }
+
+    # Native AOT needs the implementation, not the DLL import library.
+    cl @flags /c lzhamdll\lzham_api.cpp
+    if ($LASTEXITCODE) { throw 'LZHAM static API compilation failed.' }
+    lib /nologo /out:lzham_alpha8_static.lib lzham_api.obj $objects
+    if ($LASTEXITCODE) { throw 'LZHAM static library build failed.' }
     Copy-Item lzham_alpha8.dll $PSScriptRoot
+    Copy-Item lzham_alpha8_static.lib $PSScriptRoot
 }
 finally { Pop-Location }

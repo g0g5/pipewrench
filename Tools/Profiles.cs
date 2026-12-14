@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Tomlyn;
+using Tomlyn.Serialization;
 
 namespace Pipewrench.Tools;
 
@@ -113,7 +114,7 @@ internal sealed class Profile
 
 internal static class Input
 {
-    public static readonly JsonSerializerOptions Json = new()
+    public static readonly ToolJson Json = new(new JsonSerializerOptions
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
@@ -121,7 +122,7 @@ internal static class Input
         AllowDuplicateProperties = false,
         WriteIndented = true,
         Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-    };
+    });
 
     public static string Text(string? value, string field) =>
         !string.IsNullOrWhiteSpace(value) && !value.Contains('\0') ? value : throw new InvalidDataException($"Invalid or missing {field}.");
@@ -134,14 +135,13 @@ internal static class Input
     }
 }
 
+[TomlSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    DefaultIgnoreCondition = TomlIgnoreCondition.WhenWritingNull)]
+[TomlSerializable(typeof(Store))]
+internal partial class ProfileToml : TomlSerializerContext;
+
 internal sealed class Store
 {
-    private static readonly TomlSerializerOptions Options = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        DefaultIgnoreCondition = TomlIgnoreCondition.WhenWritingNull
-    };
-
     private static readonly string FileName = Path.Combine(Environment.GetEnvironmentVariable("USERPROFILE")
         ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", "pipewrench", "profiles.toml");
 
@@ -166,7 +166,7 @@ internal sealed class Store
     {
         var toml = ReadToml();
         if (toml == null) return new();
-        var store = TomlSerializer.Deserialize<Store>(toml, Options)!;
+        var store = TomlSerializer.Deserialize(toml, ProfileToml.Default.Store)!;
         store.loadedToml = toml;
         foreach (var (id, profile) in store.Profiles)
         {
@@ -178,7 +178,7 @@ internal sealed class Store
 
     public void Save()
     {
-        var toml = TomlSerializer.Serialize(this, Options);
+        var toml = TomlSerializer.Serialize(this, ProfileToml.Default.Store);
         Directory.CreateDirectory(Path.GetDirectoryName(FileName)!);
         var temp = FileName + "." + Path.GetRandomFileName();
         try

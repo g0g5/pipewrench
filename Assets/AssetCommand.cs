@@ -30,13 +30,18 @@ internal sealed class AssetItem(string input, bool preview, bool model)
     public List<Diagnostic> Diagnostics { get; } = [];
 }
 
+internal sealed record AssetError(string Command, string Error);
+internal sealed record AssetReport(string Command, bool DryRun, string Input, string Output,
+    Dictionary<string, int> Summary, List<AssetItem> Items, List<Diagnostic> Diagnostics);
+
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+[JsonSerializable(typeof(AssetError))]
+[JsonSerializable(typeof(AssetReport))]
+internal partial class AssetJson : JsonSerializerContext;
+
 internal sealed class AssetCommand
 {
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
-    {
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
-    };
-
     private readonly List<Diagnostic> diagnostics = [];
     private readonly List<AssetItem> items = [];
     private readonly Dictionary<string, string> owners = new(StringComparer.OrdinalIgnoreCase);
@@ -106,7 +111,7 @@ internal sealed class AssetCommand
         catch (Exception ex) when (ex is IOException or ArgumentException or NotSupportedException or UnauthorizedAccessException)
         {
             Console.Error.WriteLine(ex.Message);
-            if (json) Console.WriteLine(JsonSerializer.Serialize(new { command = args[0], error = ex.Message }));
+            if (json) Console.WriteLine(JsonSerializer.Serialize(new AssetError(args[0], ex.Message), AssetJson.Default.AssetError));
             return 2;
         }
 
@@ -250,10 +255,8 @@ internal sealed class AssetCommand
                 ["total"] = items.Count, [success] = good, ["partial"] = partial,
                 ["failed"] = failed, ["filesWritten"] = written, ["overwritten"] = replaced
             };
-            Console.WriteLine(JsonSerializer.Serialize(new
-            {
-                Command, DryRun, Input, Output, summary, items, diagnostics
-            }, JsonOptions));
+            var report = new AssetReport(Command, DryRun, Input, Output, summary, items, diagnostics);
+            Console.WriteLine(JsonSerializer.Serialize(report, AssetJson.Default.AssetReport));
             return;
         }
 

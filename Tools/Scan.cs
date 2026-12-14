@@ -45,8 +45,9 @@ internal sealed class Plan(string id, Settings? snapshot)
             else
             {
                 var collisions = next.Builtins.Keys.Intersect(current.CustomTools.Keys).ToArray();
-                plan.Diff("", JsonSerializer.SerializeToNode(current.Snapshot, Input.Json),
-                    JsonSerializer.SerializeToNode(next, Input.Json), JsonSerializer.SerializeToNode(current.Overrides, Input.Json));
+                plan.Diff("", JsonSerializer.SerializeToNode(current.Snapshot, Input.Json.Settings),
+                    JsonSerializer.SerializeToNode(next, Input.Json.Settings),
+                    JsonSerializer.SerializeToNode(current.Overrides, Input.Json.Settings));
                 if (collisions.Length != 0)
                 {
                     plan.Status = "CONFLICT";
@@ -123,7 +124,8 @@ internal sealed partial class ToolCommand
             changed = true;
         }
         if (changed) store.Save();
-        if (Json) Write(scan ? plans : plans[0]);
+        if (Json && scan) Write(plans, Input.Json.PlanArray);
+        else if (Json) Write(plans[0], Input.Json.Plan);
         else if (plans.Length == 0) Console.WriteLine("No matching Steam games selected.");
         else foreach (var plan in plans)
         {

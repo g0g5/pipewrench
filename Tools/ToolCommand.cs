@@ -1,7 +1,24 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 
 namespace Pipewrench.Tools;
+
+internal sealed record SavedChange(string Action, string Id, string? Profile);
+internal sealed record ProfileRow(string Id, string Name, string Engine, int ToolCount, string InstallDir);
+internal sealed record ToolRow(string Id, string Name, string Type, string Status);
+internal sealed record ToolDetails(string Id, string Name, string Type, string Path, string WorkingDir,
+    string[] Args, Dictionary<string, string> Env, string Mode, Tool? Overrides);
+
+[JsonSerializable(typeof(SavedChange))]
+[JsonSerializable(typeof(Profile))]
+[JsonSerializable(typeof(IEnumerable<ProfileRow>))]
+[JsonSerializable(typeof(IEnumerable<ToolRow>))]
+[JsonSerializable(typeof(ToolDetails))]
+[JsonSerializable(typeof(Launch))]
+[JsonSerializable(typeof(Plan[]))]
+internal partial class ToolJson : JsonSerializerContext;
 
 internal sealed partial class ToolCommand
 {
@@ -105,16 +122,17 @@ internal sealed partial class ToolCommand
         string? mode = options.Contains("--wait") ? "wait" : options.Contains("--detach") ? "detach" : null;
         var launch = Launch.Resolve(profile, profile.Effective(id), extra, options.Contains("--no-default-args"), mode);
         if (!Preview) return launch.Start();
-        Write(launch);
+        Write(launch, Input.Json.Launch);
         return 0;
     }
 
-    private static void Write(object value) => Console.WriteLine(JsonSerializer.Serialize(value, Input.Json));
+    private static void Write<T>(T value, JsonTypeInfo<T> type) =>
+        Console.WriteLine(JsonSerializer.Serialize(value, type));
 
     private int Save(string action, string id, string? profile = null)
     {
         store.Save();
-        if (Json) Write(new { action, id, profile });
+        if (Json) Write(new SavedChange(action, id, profile), Input.Json.SavedChange);
         else Console.WriteLine($"{action}: {id}");
         return 0;
     }
@@ -147,20 +165,18 @@ internal sealed partial class ToolCommand
     {
         if (action == "list")
         {
-            var rows = store.Profiles.Values.Select(p => new
-            {
-                p.Id, name = p.Name(), engine = p.Engine(), toolCount = p.ToolIds().Count(), installDir = p.Directory()
-            });
-            if (Json) Write(rows);
+            var rows = store.Profiles.Values.Select(p =>
+                new ProfileRow(p.Id, p.Name(), p.Engine(), p.ToolIds().Count(), p.Directory()));
+            if (Json) Write(rows, Input.Json.IEnumerableProfileRow);
             else if (store.Profiles.Count == 0) Console.WriteLine("Run pipewrench profile scan or pipewrench profile create.");
-            else foreach (var r in rows) Console.WriteLine($"{r.Id,-15} {r.name}  {r.engine}  {r.toolCount} tools  {r.installDir}");
+            else foreach (var r in rows) Console.WriteLine($"{r.Id,-15} {r.Name}  {r.Engine}  {r.ToolCount} tools  {r.InstallDir}");
             return 0;
         }
         var current = action == "create" ? null : GetProfile(id!);
         switch (action)
         {
             case "show":
-                if (Json) Write(current!);
+                if (Json) Write(current!, Input.Json.Profile);
                 else ShowProfile(current!);
                 return 0;
             case "delete": store.Profiles.Remove(id!); return Save(action, id!);
@@ -179,13 +195,13 @@ internal sealed partial class ToolCommand
         Profile result;
         if (current == null && input.ContainsKey("snapshot"))
         {
-            result = input.Deserialize<Profile>(Input.Json)!;
+            result = input.Deserialize(Input.Json.Profile)!;
             result.Id = id;
         }
         else
         {
             if (input.ContainsKey("builtins")) throw new InvalidDataException("builtins belongs under snapshot.");
-            var fields = input.Deserialize<Settings>(Input.Json)!;
+            var fields = input.Deserialize(Input.Json.Settings)!;
             fields.Validate(current != null);
             if (current == null)
                 result = new() { Id = id, Snapshot = Discovery.Probe(fields.Name!, fields.Engine!, fields.InstallDir!) };
@@ -210,11 +226,11 @@ internal sealed partial class ToolCommand
         Console.WriteLine($"{profile.Id}  {profile.Name()}  {profile.Engine()}  {profile.Directory()}");
         Console.WriteLine($"Template: {profile.Template ?? "manual"}");
         Console.WriteLine("Snapshot");
-        Write(profile.Snapshot);
+        Write(profile.Snapshot, Input.Json.Settings);
         Console.WriteLine("User overrides");
-        Write(profile.Overrides);
+        Write(profile.Overrides, Input.Json.Settings);
         Console.WriteLine("Custom tools");
-        Write(profile.CustomTools);
+        Write(profile.CustomTools, Input.Json.DictionaryStringTool);
     }
 
     private int Tools(string action, string? id, Profile profile)
@@ -226,10 +242,10 @@ internal sealed partial class ToolCommand
                 var tool = profile.Effective(key);
                 string type = profile.CustomTools.ContainsKey(key) ? "custom" : "builtin";
                 var status = File.Exists(Launch.Resolve(profile, tool).Path) ? "Ready" : "Missing";
-                return new { id = key, name = tool.Name ?? key, type, status };
+                return new ToolRow(key, tool.Name ?? key, type, status);
             });
-            if (Json) Write(rows);
-            else foreach (var r in rows) Console.WriteLine($"{r.id,-16} {r.type,-8} {r.status,-8} {r.name}");
+            if (Json) Write(rows, Input.Json.IEnumerableToolRow);
+            else foreach (var r in rows) Console.WriteLine($"{r.Id,-16} {r.Type,-8} {r.Status,-8} {r.Name}");
             return 0;
         }
         var current = action == "add" ? null : profile.Effective(id!);
@@ -238,12 +254,9 @@ internal sealed partial class ToolCommand
         {
             case "show":
                 var plan = Launch.Resolve(profile, current!);
-                Write(new
-                {
-                    id, name = current!.Name ?? id, type = builtin ? "builtin" : "custom",
+                Write(new ToolDetails(id!, current!.Name ?? id!, builtin ? "builtin" : "custom",
                     plan.Path, plan.WorkingDir, plan.Args, plan.Env, plan.Mode,
-                    overrides = builtin ? profile.Overrides.Builtins.GetValueOrDefault(id!) : null
-                });
+                    builtin ? profile.Overrides.Builtins.GetValueOrDefault(id!) : null), Input.Json.ToolDetails);
                 return 0;
             case "remove":
                 if (!profile.CustomTools.Remove(id!)) throw new InvalidDataException("remove requires a custom tool.");
@@ -267,7 +280,7 @@ internal sealed partial class ToolCommand
             input = Terminal.ToolForm(ref id, current, path);
         }
         id = Input.Id(id);
-        var edit = input.Deserialize<Tool>(Input.Json)!;
+        var edit = input.Deserialize(Input.Json.Tool)!;
         edit.Validate(current != null);
         if (action == "add")
         {

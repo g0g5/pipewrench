@@ -70,7 +70,7 @@ internal static class Terminal
             if (plan.Reason != null) details.Insert(0, plan.Reason);
             if (plan.Defaults != null)
                 foreach (var (id, defaults) in plan.Defaults)
-                    details.Add($"{id}: {JsonSerializer.SerializeToNode(defaults, Input.Json)!.ToJsonString()}");
+                    details.Add($"{id}: {JsonSerializer.SerializeToNode(defaults, Input.Json.Tool)!.ToJsonString()}");
             details.AddRange(plan.Changes.Select(c => c.ToString()));
             int width = Math.Max(1, Console.WindowWidth - 5);
             var wrapped = details.SelectMany(s => s.Chunk(width).Select(chunk => "  " + new string(chunk))).ToList();
@@ -108,8 +108,8 @@ internal static class Terminal
         string[] fields = ["id", "name", "path", "workingDir", "mode", "args", "env"];
         string[] values = [id ?? "", current?.Name ?? "", current?.Path ?? path ?? "", current?.WorkingDir ?? "",
             current?.Mode ?? (current == null ? "auto" : "wait"),
-            JsonSerializer.Serialize(current?.Args ?? Array.Empty<string>()),
-            JsonSerializer.Serialize(current?.Env ?? [])];
+            JsonSerializer.Serialize(current?.Args ?? [], ToolJson.Default.StringArray),
+            JsonSerializer.Serialize(current?.Env ?? [], ToolJson.Default.DictionaryStringString)];
         var result = Edit(current == null ? "Add tool" : "Edit tool", fields, values, current != null,
             () => "args: JSON string array    env: JSON object    mode: wait / detach");
         id = values[0];
@@ -163,8 +163,8 @@ internal static class Terminal
                         result[fields[i]] = fields[i] is "args" or "env"
                             ? JsonNode.Parse(values[i]) ?? throw new JsonException($"Invalid {fields[i]}") : values[i];
                     }
-                    if (fields.Contains("engine")) result.Deserialize<Settings>(Input.Json)!.Validate(editing);
-                    else result.Deserialize<Tool>(Input.Json)!.Validate(editing);
+                    if (fields.Contains("engine")) result.Deserialize(Input.Json.Settings)!.Validate(editing);
+                    else result.Deserialize(Input.Json.Tool)!.Validate(editing);
                     return result;
                 }
                 catch (Exception ex) when (ex is InvalidDataException or JsonException) { error = ex.Message; }

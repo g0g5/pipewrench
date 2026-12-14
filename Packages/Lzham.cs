@@ -12,16 +12,10 @@ internal static class Lzham
         public nint Seed;
     }
 
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    private delegate int Decompress(in Parameters parameters, [Out] byte[] output, ref nuint length,
+    [DllImport("lzham_alpha8", EntryPoint = "lzham_decompress_memory", CallingConvention = CallingConvention.Cdecl)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
+    private static extern int Decompress(in Parameters parameters, [Out] byte[] output, ref nuint length,
         byte[] source, nuint size, out uint adler32);
-
-    private static readonly Lazy<Decompress> Decoder = new(() =>
-    {
-        var library = NativeLibrary.Load(Path.Combine(AppContext.BaseDirectory, "lzham_alpha8.dll"));
-        var function = NativeLibrary.GetExport(library, "lzham_decompress_memory");
-        return Marshal.GetDelegateForFunctionPointer<Decompress>(function);
-    });
 
     public static void Decode(Stream source, PackageBlock block, Stream output)
     {
@@ -34,7 +28,7 @@ internal static class Lzham
         const int success = 3;
         try
         {
-            int status = Decoder.Value(parameters, decoded, ref length, compressed, (nuint)compressed.Length, out _);
+            int status = Decompress(parameters, decoded, ref length, compressed, (nuint)compressed.Length, out _);
             if (status != success || length != (nuint)decoded.Length)
                 throw new InvalidDataException($"LZHAM decoding failed (status {status}, {length}/{decoded.Length} bytes).");
         }

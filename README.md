@@ -1,6 +1,6 @@
 # Pipewrench
 
-在 Windows x64 上为 Source 与 GoldSrc 游戏管理开发工具、解包资源和反编译模型。使用 .NET 11 SDK 在仓库根目录运行：
+在 Windows x64 上为 Source 与 GoldSrc 游戏管理开发工具、解包资源和反编译模型。要在任意目录使用 `pipewrench`，见[发布与安装](#发布与安装)。使用 .NET 11 SDK 在仓库根目录运行：
 
 ```powershell
 dotnet build
@@ -43,12 +43,39 @@ dotnet run -- decompile -i '.\assets\models' -o '.\source'
 - MDL 6、2531、27–32、35–37、44–47、52–56、58–59 的完整产物。现有用例验证了这些版本的分派与截断输入处理。
 - 含 PHY、有效外置 ANI、VTA 或 VRD 的模型与上游的完整产物对照。
 
-## 发布
+## 发布与安装
+
+以下命令均在仓库根目录执行。安装后，可将上面示例中的 `dotnet run --` 替换为 `pipewrench`。
+
+### Native AOT 单文件
+
+构建机需要 Visual Studio 的“使用 C++ 的桌面开发”工作负载和 Windows SDK。
+
+```powershell
+dotnet publish -c Release -r win-x64 -p:PublishAot=true
+```
+
+将 `dist\pipewrench.exe` 复制到 `PATH` 中的任意目录即可。EXE 已静态链接 LZHAM Alpha8，并嵌入许可文件，目标机器无需安装 .NET。
+
+### .NET 全局工具
+
+```powershell
+dotnet pack -c Release
+dotnet tool install --global pipewrench --source .\artifacts\tools
+```
+
+安装后直接运行 `pipewrench`。若要替换已安装的同版本工具，先运行 `dotnet tool uninstall --global pipewrench`，再执行上述命令。
+
+### 依赖 .NET 运行时的目录发布
 
 ```powershell
 dotnet publish -c Release -r win-x64 --self-contained false -o .\artifacts\publish
 ```
 
-部署整个发布目录，目标机器需安装 .NET 11 运行时。目录中包含 x64 LZHAM Alpha8 和许可文件。重建原生库时，在 x64 Visual Studio 开发者 PowerShell 中运行 `Native\Build-Lzham.ps1 -Source <lzham_alpha 源码仓库路径>`。
+将整个 `artifacts\publish\` 目录部署到已安装 .NET 11 运行时的机器，运行其中的 `pipewrench.exe`。
+
+## 原生库与许可
+
+仓库已包含 x64 LZHAM Alpha8 的静态库和 DLL。要重建两者，在 x64 Visual Studio 开发者 PowerShell 中运行 `.\Native\Build-Lzham.ps1 -Source <lzham_alpha 源码仓库路径>`。
 
 基于 ZeqMacaw 的 Crowbar 移植，采用 [CC BY-SA 3.0 Unported](LICENSE.txt)。第三方组件许可见 [LICENSE.txt](LICENSE.txt) 和 [LZHAM-LICENSE.txt](Native/LZHAM-LICENSE.txt)。

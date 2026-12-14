@@ -5,12 +5,31 @@
     <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <DefaultItemExcludes>$(DefaultItemExcludes);artifacts/**;tests/**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);artifacts/**;dist/**;tests/**</DefaultItemExcludes>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>pipewrench</ToolCommandName>
+    <PackageOutputPath>$(MSBuildProjectDirectory)/artifacts/tools</PackageOutputPath>
+    <Description>Manage Source and GoldSrc tools, unpack game assets and decompile models on Windows x64.</Description>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageLicenseFile>LICENSE.txt</PackageLicenseFile>
   </PropertyGroup>
+
+  <PropertyGroup Condition="'$(PublishAot)' == 'true'">
+    <PublishDir>$(MSBuildProjectDirectory)/dist/</PublishDir>
+    <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(PublishAot)' == 'true'">
+    <DirectPInvoke Include="lzham_alpha8" />
+    <NativeLibrary Include="Native/lzham_alpha8_static.lib" />
+    <EmbeddedResource Include="LICENSE.txt;Native/LZHAM-LICENSE.txt" />
+  </ItemGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="Pipewrench.Tests" />
+    <None Update="README.md;LICENSE.txt;Native/LZHAM-LICENSE.txt" Pack="true" PackagePath="/" />
     <None Update="Native/lzham_alpha8.dll;Native/LZHAM-LICENSE.txt;LICENSE.txt"
+          Condition="'$(PublishAot)' != 'true'"
           CopyToOutputDirectory="PreserveNewest" TargetPath="%(Filename)%(Extension)" />
   </ItemGroup>
 
