@@ -29,13 +29,19 @@ dotnet run -- decompile -i '.\assets\models' -o '.\source'
 
 两条命令均可独立运行。输出目录中已有的同名文件会被替换。多个包写到同一路径时，后一次成功写入的内容生效；两个模型要写同一文件时，后一个模型整组跳过。退出码 `1` 表示存在未完成项或没有输入，`2` 表示调用错误，`130` 表示已取消。详见[格式、输出与结果报告](docs/design/asset-unpacking-and-model-decompilation.md)。
 
-### 兼容性验证范围
+## 兼容性验证范围
 
 基准为 [Crowbar 0.74](https://github.com/ZeqMacaw/Crowbar/tree/0d46f3b6a694b74453db407c72c12a9685d8eb1d) 的全新设置。测试输入由仓库内的 C# 夹具构造。
 
-- VPK v1/v2、VTMB、FPX、GMA、APK 与 Titanfall 196610 的 7 组样本共 8 个文件，与上游全选解包的相对路径及字节一致。Titanfall 压缩块由上游 x86 Alpha8 编码器生成；真实游戏分卷仍待验证。
+- 94 个游戏模板的名称与工具路径已对照上游预设，并使用隔离的 Steam 清单验证了首次扫描与重复扫描。
+- VPK v1/v2、VTMB、FPX、GMA、APK 与 Titanfall 196610 的 7 组样本共 8 个文件，与上游全选解包的相对路径及字节一致。Titanfall 压缩块由上游 x86 Alpha8 编码器生成。
 - MDL 10 的内嵌纹理及外置纹理与序列组、MDL 48 纯动画、MDL 49 多 LOD 网格共 4 组样本。14 个对照产物保存在 `tests/Models/Golden`，文本比较仅忽略首行工具来源注释。
-- 其余列出的 MDL 版本已覆盖分派与截断输入，尚缺完整模型对照。PHY、外置 ANI 成功读取、VTA 和 VRD 等路径仍需相应样本。
+
+### 尚未验证
+
+- 94 款游戏的实际安装和工具启动，以及真实 Titanfall 游戏压缩分卷。
+- MDL 6、2531、27–32、35–37、44–47、52–56、58–59 的完整产物。现有用例验证了这些版本的分派与截断输入处理。
+- 含 PHY、有效外置 ANI、VTA 或 VRD 的模型与上游的完整产物对照。
 
 ## 发布
 
