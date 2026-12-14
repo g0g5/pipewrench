@@ -1,0 +1,15 @@
+Pipewrench
+Creative Commons Attribution-ShareAlike 3.0 Unported (CC BY-SA 3.0)
+https://creativecommons.org/licenses/by-sa/3.0/
+https://creativecommons.org/licenses/by-sa/3.0/legalcode
+
+Based on Crowbar 0.74 by ZeqMacaw
+https://github.com/ZeqMacaw/Crowbar/tree/0d46f3b6a694b74453db407c72c12a9685d8eb1d
+Original license: https://github.com/ZeqMacaw/Crowbar/blob/v0.74/LICENSE.txt
+Modified by: Pipewrench contributors
+C# port of game presets and package/model processing, adapted for .NET 11,
+command-line operation, per-profile configuration and safe batch output.
+
+Third-party components retain their own licenses.
+LZHAM Alpha8 by Richard Geldreich, Jr. (MIT): see LZHAM-LICENSE.txt.
+https://github.com/richgel999/lzham_alpha/tree/4f4544d9a490e088ae6fd63692c46d51bec0a392

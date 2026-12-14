@@ -10,6 +10,11 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Pipewrench.Tests" />
+    <None Update="Native/lzham_alpha8.dll;Native/LZHAM-LICENSE.txt;LICENSE.txt"
+          CopyToOutputDirectory="PreserveNewest" TargetPath="%(Filename)%(Extension)" />
   </ItemGroup>
+
+  <Import Project="Tools/Tools.props" Condition="Exists('Tools/Tools.props')" />
+  <Import Project="Models/Models.props" Condition="Exists('Models/Models.props')" />
 
 </Project>
