@@ -14,7 +14,6 @@
           CopyToOutputDirectory="PreserveNewest" TargetPath="%(Filename)%(Extension)" />
   </ItemGroup>
 
-  <Import Project="Tools/Tools.props" Condition="Exists('Tools/Tools.props')" />
-  <Import Project="Models/Models.props" Condition="Exists('Models/Models.props')" />
+  <Import Project="Tools/Tools.props" />
 
 </Project>
