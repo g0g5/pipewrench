@@ -125,7 +125,7 @@ public sealed class UpackTests : IDisposable
     [InlineData(true)]
     public void TitanfallUsesBlockOrderAndDoesNotPublishUndecodableData(bool corrupt)
     {
-        Titanfall(cli.Root, corrupt);
+        Titanfall(cli.Root, "AB"u8.ToArray(), corrupt ? 50 : 2);
         Put("out/blocks.bin", "original");
         if (corrupt)
             Check(Run("client_map_004.vpk", 1), 0, 0, 1, 0, 0);
@@ -133,6 +133,18 @@ public sealed class UpackTests : IDisposable
             Check(Run("client_map_004.vpk"), 1, 0, 0, 1, 1);
         Assert.Equal(corrupt ? "original" : "!CDAB", Read("blocks.bin"));
         Assert.Single(Directory.GetFileSystemEntries(At("out")));
+    }
+
+    [Fact]
+    public void TitanfallDecodesCrowbarAlpha8BlockAfterPreloadAndRawBlock()
+    {
+        // Crowbar 0.74 x86 lzham_compress_memory, dictionary log2 = 20.
+        byte[] block = Convert.FromBase64String("UAABAUFBpcGV3cmVuY29oIEFscAbAb3BCFKHNCGjfv63/v7xgH7+gH654wDAaR8/Lg==");
+        Titanfall(cli.Root, block, 2432);
+        var item = Assert.Single(Check(Run("englishclient_map_dir.vpk"), 1, 0, 0, 1, 0));
+        Assert.Equal(2435, item.GetProperty("bytesWritten").GetInt64());
+        string expected = "!CD" + string.Concat(Enumerable.Repeat("Pipewrench Alpha8!\n", 128));
+        Assert.Equal(Encoding.ASCII.GetBytes(expected), File.ReadAllBytes(At("out/blocks.bin")));
     }
 
     [Fact]

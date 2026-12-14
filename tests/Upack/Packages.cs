@@ -46,9 +46,9 @@ internal static class Packages
         writer.Write(Encoding.ASCII.GetBytes(embedded));
     }
 
-    internal static void Titanfall(string folder, bool corrupt)
+    internal static void Titanfall(string folder, byte[] secondBlock, long decodedSize)
     {
-        File.WriteAllBytes(Path.Combine(folder, "client_map_004.vpk"), "ABCD"u8.ToArray());
+        File.WriteAllBytes(Path.Combine(folder, "client_map_004.vpk"), [.. secondBlock, .. "CD"u8]);
         using var writer = new BinaryWriter(File.Create(Path.Combine(folder, "englishclient_map_dir.vpk")));
         writer.Write(0x55aa1234);
         writer.Write(196610);
@@ -60,13 +60,13 @@ internal static class Packages
         writer.Write(0);
         writer.Write((ushort)1); // preload
         writer.Write((ushort)4);
-        foreach (long offset in new[] { 2, 0 })
+        foreach (long offset in new[] { secondBlock.LongLength, 0L })
         {
             writer.Write(0);
             writer.Write((ushort)0);
             writer.Write(offset);
-            writer.Write(2L);
-            writer.Write(corrupt && offset == 0 ? 50L : 2L);
+            writer.Write(offset == 0 ? secondBlock.LongLength : 2L);
+            writer.Write(offset == 0 ? decodedSize : 2L);
             writer.Write(offset == 0 ? ushort.MaxValue : (ushort)4);
         }
         writer.Write((byte)'!');
