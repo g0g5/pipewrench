@@ -1,9 +1,60 @@
+using System.Diagnostics;
 using System.Text.Json;
 
 namespace Pipewrench.Tests.Tools;
 
 public sealed class ProfileTests : ToolScenario
 {
+    [Fact]
+    public async Task EditWaitingForInputCannotOverwriteConcurrentlyCreatedProfile()
+    {
+        Create();
+        var start = new ProcessStartInfo("dotnet")
+        {
+            ArgumentList = { Path.Combine(AppContext.BaseDirectory, "pipewrench.dll"), "profile", "edit", "mod", "--from-json" },
+            WorkingDirectory = Cli.Root,
+            UseShellExecute = false,
+            RedirectStandardInput = true,
+            RedirectStandardError = true,
+            RedirectStandardOutput = true
+        };
+        start.Environment["USERPROFILE"] = start.Environment["HOME"] = Cli.Root;
+        start.Environment["SteamPath"] = Steam;
+        using var edit = Process.Start(start)!;
+        var stderr = edit.StandardError.ReadToEndAsync();
+        var stdout = edit.StandardOutput.ReadToEndAsync();
+        var timeout = TimeSpan.FromSeconds(15);
+        try
+        {
+            // Exceed the Windows anonymous pipe buffer so this write requires a reader.
+            // Keep the JSON incomplete until the second process has committed its change.
+            await edit.StandardInput.WriteAsync("{" + new string(' ', 1024 * 1024)).WaitAsync(timeout);
+            Create("later");
+            var later = Show("later");
+            var committed = File.ReadAllText(Config);
+            edit.StandardInput.Write("\"name\":\"Development\"}");
+            edit.StandardInput.Close();
+            await edit.WaitForExitAsync().WaitAsync(timeout);
+            var result = new Result(edit.ExitCode, await stdout, await stderr);
+
+            Assert.True(JsonElement.DeepEquals(later, Show("later")));
+            if (result.ExitCode == 0)
+            {
+                var mod = Assert.Single(Json("profile").EnumerateArray(), p => p.GetProperty("id").GetString() == "mod");
+                Assert.Equal("Development", mod.GetProperty("name").GetString());
+            }
+            else
+            {
+                Assert.Matches("(?i)concurrent|conflict|changed|modified|another process", result.Stderr);
+                Assert.Equal(committed, File.ReadAllText(Config));
+            }
+        }
+        finally
+        {
+            if (!edit.HasExited) edit.Kill(entireProcessTree: true);
+        }
+    }
+
     [Fact]
     public void FullManualImportKeepsSparseToolOverridesAndDoesNotProbe()
     {
