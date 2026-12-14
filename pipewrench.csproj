@@ -7,4 +7,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <Compile Remove="artifacts/**;tests/**" />
+    <InternalsVisibleTo Include="Pipewrench.Tests" />
+  </ItemGroup>
+
 </Project>
