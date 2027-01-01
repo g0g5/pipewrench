@@ -1,6 +1,6 @@
 ---
 name: pipewrench
-description: Use the Pipewrench CLI on Windows x64 to manage Source and GoldSrc game profiles, configure or launch tools such as Hammer and StudioMDL, unpack VPK, FPX, GMA or Fairy Tale Busters APK archives, and decompile MDL models to QC, SMD and related files.
+description: Use the Pipewrench CLI on Windows x64 to manage Source and GoldSrc game profiles, configure or launch tools such as Hammer and StudioMDL, browse and extract all or selected entries from VPK, FPX, GMA or Fairy Tale Busters APK archives, and decompile MDL models to QC, SMD and related files.
 ---
 
 # Pipewrench
@@ -81,19 +81,33 @@ and `${profileId}` in paths, arguments and environment values; use `${toolDir}` 
 Use `pipewrench tool reset hammer -p tf2` to clear all overrides on a built-in tool or
 `pipewrench tool remove crowbar -p tf2` to remove a custom tool's configuration.
 
-## Unpack assets
+## Browse and unpack assets
+
+Pass a VPK, FPX, GMA or Fairy Tale Busters APK, or a directory for recursive discovery.
+Browse first to find exact paths. Preview the selection, then omit `--dry-run` to write.
 
 ```powershell
-pipewrench upack -i '.\packages\pak01_dir.vpk' -o '.\assets' --dry-run --json
-pipewrench upack -i '.\packages\pak01_dir.vpk' -o '.\assets' --json
+pipewrench upack -i '.\packages\pak01_dir.vpk' --list --json
+$pick = '--include', 'models/props/chair.mdl', '--include', 'materials/props/chair/'
+pipewrench upack -i '.\packages\pak01_dir.vpk' -o '.\assets' @pick --dry-run --json
+pipewrench upack -i '.\packages\pak01_dir.vpk' -o '.\assets' @pick --json
 ```
 
-- Pass one VPK, FPX, GMA or Fairy Tale Busters APK, or a directory for recursive discovery.
-  Keep split volumes together. Either `pak01_dir.vpk` or `pak01_000.vpk` selects the
-  whole package. Restore missing volumes and retry affected packages.
-- Entries keep their internal paths. Packages merge in relative input path order; the
-  last successful write wins. Use separate output roots to retain duplicates, including
-  each GMA's `addon.json`. Process nested archives in a separate call.
+- Use `--list` alone for a tree. With `--json`, read `items[].input` and each entry's
+  `path` and `kind` in `items[].entries`. Listing omits `-o`, `--include` and `--dry-run`.
+  Pass `pak01_dir.vpk` to list paths without opening data volumes, even if some are
+  missing. Directory scans and numbered inputs check for standalone archive headers
+  before grouping volumes.
+- Repeat `--include` for exact files or subtrees ending in `/`. Matching ignores case
+  and accepts `\` too. Use `--include=--json` for a file named `--json`. Overlapping
+  selectors process each entry once. Omit all selectors for full extraction.
+- Preview and extraction require only the selected entries' volumes. On `missing_volume`,
+  inspect `path` and `affectedEntries`. Restore the required volume or narrow the selection.
+- Paths are preserved. Packages merge in relative input path order. The last successful
+  write wins. For GMA, `kind: generated` identifies the synthetic `addon.json`. Full
+  extraction or selecting that path writes it before any `stored` entry of the same
+  name. Use separate output roots to retain results from different archives. Process
+  nested archives in a separate call.
 
 ## Decompile models
 
@@ -114,9 +128,9 @@ pipewrench decompile -i '.\assets\models\props\chair.mdl' -o '.\chair-src' --jso
 
 ## Check unpack and decompile results
 
-Use a separate `-o` directory, distinct from the input directory or a single input's
-parent. A nested output directory is excluded from discovery. Existing matching files
-are overwritten without a prompt; unrelated files remain.
+For preview and execution, use a separate `-o` directory, distinct from the input
+directory or a single input's parent. Discovery skips the output subtree. Pipewrench
+overwrites matching files without a prompt and leaves unrelated files intact.
 
 1. Preview with `--dry-run --json`. Check each item's `dependencies`, `plannedOutputs`,
    `plannedOverwrites` and `diagnostics`. If `outputsUndetermined` is true, some names
@@ -124,6 +138,8 @@ are overwritten without a prompt; unrelated files remain.
 2. Omit `--dry-run` to write. Read `summary` and `items[].status`. Preview uses `planned`
    in place of `succeeded`. For `partial` or `failed`, report the input and diagnostic
    `code` and `path`. Also check top-level `diagnostics` for scan errors.
-3. Exit `0` means success. On `1`, check for missing inputs or incomplete tasks and keep
-   successful outputs. On `2`, correct the arguments or paths using `error`. On `130`,
-   report cancellation and any completed work.
+3. Exit `0` means success. Check top-level `unmatched_include` warnings for selectors
+   that missed every archive. On `1`, check for scan errors, failed or partial tasks,
+   or `no_matches` (nothing selected across the batch, nothing written). Keep successful
+   outputs. On `2`, correct the arguments or paths using `error`. On `130`, report
+   cancellation and any completed work.

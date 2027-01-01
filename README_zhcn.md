@@ -103,12 +103,21 @@ pipewrench run studiomdl -p tf2 -- 'D:\Models\example.qc'
 
 ## 解包资源与反编译模型
 
-两条命令均可独立运行，无需创建游戏配置。用 `-i` 指定文件或目录，用 `-o` 指定单独的输出目录。Pipewrench 会递归扫描输入目录，并**覆盖输出目录中同一路径下的已有文件**。
-
-先用 JSON 预览解包结果，此时不会写入文件。然后解包 VPK，批量反编译其中的模型：
+两条命令均可独立运行，无需创建游戏配置。用 `-i` 指定文件或目录，目录会递归扫描。要提取一个模型及其材质，可以先浏览资源包，再复制包内路径进行预览。
 
 ```powershell
-pipewrench upack -i '.\packages\pak01_dir.vpk' -o '.\assets' --dry-run --json
+pipewrench upack -i '.\packages\pak01_dir.vpk' --list
+pipewrench upack -i '.\packages\pak01_dir.vpk' --list --json
+pipewrench upack -i '.\packages\pak01_dir.vpk' -o '.\assets' --include 'models/props/chair.mdl' --include 'materials/props/chair/' --dry-run --json
+```
+
+`--list` 显示目录树，加上 `--json` 后可从各包的 `items[].entries` 读取路径 `path` 和类型 `kind`。直接浏览 `pak01_dir.vpk` 无需输出目录，也不会打开数据卷，因此缺卷时仍能列出包内路径。`--dry-run` 会检查输出位置和选中条目所需的分卷。核对 `plannedOutputs` 和 `plannedOverwrites` 后，去掉 `--dry-run` 即可解包。
+
+可重复使用 `--include` 精确选择文件，或用末尾带 `/` 的路径选择整个目录。匹配时忽略大小写，`/` 和 `\` 通用。选择范围重叠时，每个条目只处理一次。GMA 仅在全量解包或选中 `addon.json` 时生成该文件。仅部分路径匹配时，`unmatched_include` 会指出其余路径。整个批次均未匹配时，程序报告 `no_matches`，不写入文件，退出码为 1。
+
+省略 `--include` 即可全量解包。解包和反编译时，请用 `-o` 指定单独的输出目录。Pipewrench 会**覆盖输出目录中同一路径下的已有文件**。
+
+```powershell
 pipewrench upack -i '.\packages\pak01_dir.vpk' -o '.\assets'
 pipewrench decompile -i '.\assets\models' -o '.\source'
 ```

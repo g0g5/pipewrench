@@ -16,18 +16,21 @@ pipewrench decompile --input '.\assets\models\props\chair.mdl' --output '.\chair
 ## 1. 指定输入与输出
 
 ```text
-pipewrench upack     -i <file|directory> -o <directory> [--dry-run] [--json]
+pipewrench upack     -i <file|directory> --list [--json]
+pipewrench upack     -i <file|directory> -o <directory> [--include <path>]... [--dry-run] [--json]
 pipewrench decompile -i <file|directory> -o <directory> [--dry-run] [--json]
 ```
 
 | 参数 | 行为 |
 | --- | --- |
 | `-i`、`--input` | 必填，指定一个文件或目录。文件直接处理，目录递归扫描 |
-| `-o`、`--output` | 必填，指定产物根目录。实际写入时按需创建 |
+| `-o`、`--output` | 解包、反编译及其预览必填，指定产物根目录。实际写入时按需创建 |
+| `--list` | 仅限 `upack`，浏览包内目录。可加 `--json`，与 `-o`、`--dry-run`、`--include` 互斥 |
+| `--include <path>` | 仅限 `upack`，可重复指定包内文件或目录，省略时提取全部条目 |
 | `--dry-run` | 只读预览输入、依赖、目标位置及可判定的冲突 |
-| `--json` | 将预览或执行结果作为一个 JSON 对象输出 |
+| `--json` | 将列表、预览或执行结果作为一个 JSON 对象输出 |
 
-相对路径以当前工作目录为基准，参数不足时直接报告缺失项。两个命令都同步执行，不需要用户确认覆盖。预览和结构化输出沿用[游戏开发工具管理](game-tool-management.md)的交互约定。
+`-i` 和 `-o` 的相对路径以当前工作目录为基准，`--include` 的路径以各包根目录为基准。参数不足时直接报告缺失项。两个命令都同步执行，不需要用户确认覆盖。预览和结构化输出沿用[游戏开发工具管理](game-tool-management.md)的交互约定。
 
 显式指定文件时，扩展名不受支持或文件头无效均报错。目录扫描按扩展名筛选，忽略大小写和无关文件；候选文件解析失败时单独报告。先确定本批输入，再开始写入。扫描范围仅包含磁盘上已有的文件，不递归解开包内的其他资源包。
 
@@ -53,12 +56,13 @@ pipewrench decompile -i '.\models' -o '.\models\source'
 
 任务数按逻辑资源包或主模型计算。写入数按成功写入的文件次数计算，其中替换已有目标的次数计入覆盖数。重复写入同一路径可计多次，写入数不代表磁盘上最终的不同文件数。
 
-## 2. `upack`：解包全部资源
+## 2. `upack` 浏览与解包
 
 ```powershell
-pipewrench upack -i '.\packages\pak01_000.vpk' -o '.\assets'
-pipewrench upack -i '.\packages' -o '.\assets' --dry-run --json
-pipewrench upack -i '.\packages' -o '.\assets'
+pipewrench upack -i '.\packages\pak01_dir.vpk' --list
+pipewrench upack -i '.\packages\pak01_dir.vpk' --list --json
+pipewrench upack -i '.\packages\pak01_dir.vpk' -o '.\assets' --include 'models/props/chair.mdl' --include 'materials/props/chair/' --dry-run --json
+pipewrench upack -i '.\packages\pak01_dir.vpk' -o '.\assets' --include 'models/props/chair.mdl' --include 'materials/props/chair/'
 ```
 
 ### 2.1 资源包格式
@@ -74,9 +78,9 @@ pipewrench upack -i '.\packages' -o '.\assets'
 
 ### 2.2 分卷只处理一次
 
-先检查文件头。能独立提供资源目录的包直接读取；数据分卷按格式定位对应的目录文件，再根据目录项读取各卷。以规范化后的目录文件路径去重。
+直接指定 `pak01_dir.vpk` 浏览时，只读索引，不打开引用的数据卷，也不校验数据块。扫描目录或指定编号文件时，先检查文件头，能独立提供索引的编号包单独处理，即使存在同前缀的目录文件。数据分卷按格式定位对应的目录文件，以规范化后的目录文件路径去重。浏览或按路径选择时，若编号文件被锁定，仅当对应的目录索引实际引用该文件时才回退到该索引。
 
-例如，下列三个文件属于一个包。指定其中任何一个文件，或扫描包含它们的目录，均处理整个包一次。
+例如，下列三个文件属于一个包。指定其中任何一个文件，或扫描包含它们的目录，均只计一个逻辑包。
 
 ```text
 packages/
@@ -85,11 +89,22 @@ packages/
 └── pak01_001.vpk
 ```
 
-找不到目录文件时，该包失败。缺少数据卷时，继续提取其他可读条目，报告缺失的卷名和受影响的条目数。预加载数据与分卷数据按 [VpkFile](https://github.com/ZeqMacaw/Crowbar/blob/v0.74/Crowbar/Core/GamePackage/VpkFile/VpkFile.vb) 的顺序拼接，读取不足或解压失败的条目不替换目标文件。
+找不到目录文件时，该包失败。若索引可读但缺少 `pak01_001.vpk`，列表仍包含两个卷的条目。只选 `000` 中的文件时，预览和解包只需 `000`。只选 `001` 中的文件时，报告 `missing_volume`，状态为 `failed`。同时选择两卷且 `000` 有可用结果时，状态为 `partial`。`affectedEntries` 只统计该缺失卷中选中的条目。
 
-### 2.3 输出布局与重名资源
+预加载数据与分卷数据按 [VpkFile](https://github.com/ZeqMacaw/Crowbar/blob/v0.74/Crowbar/Core/GamePackage/VpkFile/VpkFile.vb) 的顺序拼接，读取不足或解压失败的条目不替换目标文件。
 
-单包从包内根目录提取全部条目，保留包内相对路径。例如，`pak01_dir.vpk` 中的 `models\props\chair.mdl` 直接写入 `assets\models\props\chair.mdl`。
+### 2.3 浏览与选择条目
+
+`--list` 按包显示目录树，同级目录排在文件前，分别按名称排序。每行显示完整包内相对路径，目录以 `/` 结尾，控制字符转义显示。JSON 列表保留包内顺序和重复条目，详见第 4.2 节。
+
+- `--include` 精确匹配文件，末尾带分隔符时匹配整个子树。`materials/props/chair/` 不会选中 `materials/props/chair_old/`。`/` 和 `\` 等价，按 `OrdinalIgnoreCase` 比较，输出保留原路径和大小写。
+- 可重复指定路径。多个选择器命中同一条目时只处理一次，包内同名的不同条目仍按原顺序处理。普通文件名可直接传入，如 `--include '-chair.mdl'`。文件名与选项相同时使用 `--include=<path>`，例如用 `--include=--json` 选择名为 `--json` 的文件。空路径、绝对路径、空分量、`.` 和 `..` 等无效选择器属于参数错误。
+- 所有可读包共用一组选择器。单个包没有匹配项时仍算成功。至少一个索引可读且整批均未匹配时，报告 `no_matches`，不创建输出目录。部分选择器未命中时，顶层 `diagnostics` 逐项报告 `unmatched_include` 警告。匹配以索引为准，缺卷不影响命中计数，索引损坏单独报错。
+- GMA 的 `addon.json` 在全量解包或选中该路径时生成。包内另有同名文件时，先写生成项，再按原顺序写存储项。
+
+### 2.4 输出布局与重名资源
+
+单包从包内根目录提取选中的条目，保留包内相对路径。例如，`pak01_dir.vpk` 中的 `models\props\chair.mdl` 直接写入 `assets\models\props\chair.mdl`。
 
 批量解包将所有包合并到同一棵资源树。包所在的外部目录仅决定处理顺序，不写入输出路径。包内按目录项顺序处理，同一目标由后一次成功写入的内容覆盖。
 
@@ -162,6 +177,8 @@ packages/
 
 ### 4.1 处理预览
 
+`upack --dry-run` 需要 `-o`。只为选中条目打开所需分卷、检查数据范围和目标路径。`dependencies` 列出所需分卷，`plannedOutputs` 和 `plannedOverwrites` 列出可写入的目标及其中会被覆盖的路径。输出目录是输入目录的祖先时，仍保护全部关联卷路径，包括未选条目引用的卷。
+
 ```powershell
 pipewrench decompile -i '.\assets\models' -o '.\source' --dry-run
 pipewrench upack -i '.\packages' -o '.\assets' --dry-run --json
@@ -171,7 +188,29 @@ pipewrench upack -i '.\packages' -o '.\assets' --dry-run --json
 
 ### 4.2 终端与 JSON
 
-普通模式按包或模型报告结果。解包报告包名、写入数、字节数和覆盖数；反编译报告相对路径、版本与状态。末尾汇总并显示输出根目录。示例：
+`upack --list --json` 输出一个对象。顶层 `input` 是绝对路径，`items[].input` 是逻辑包相对路径。`entries[].path` 使用 `/` 分隔，`kind` 区分存储项 `stored` 和生成项 `generated`。列表只有 `succeeded` 和 `failed` 两种任务状态，不包含 `output` 或 `plannedOutputs`。以下示例列出一个 GMA 的两项内容。
+
+```json
+{
+  "command": "upack",
+  "list": true,
+  "input": "D:\\Work\\mod.gma",
+  "summary": { "total": 1, "succeeded": 1, "failed": 0, "entries": 2 },
+  "items": [{
+    "input": "mod.gma",
+    "format": "gma",
+    "status": "succeeded",
+    "entries": [
+      { "path": "addon.json", "kind": "generated" },
+      { "path": "lua/init.lua", "kind": "stored" }
+    ],
+    "diagnostics": []
+  }],
+  "diagnostics": []
+}
+```
+
+解包、反编译及其预览按包或模型报告结果。解包报告包名、写入数、字节数和覆盖数；反编译报告相对路径、版本与状态。末尾汇总并显示输出根目录。示例：
 
 ```text
 [1/3] OK       props\a.mdl       MDL 48
@@ -227,7 +266,7 @@ Output: D:\Work\source
 }
 ```
 
-顶层输入和输出使用绝对路径。任务输入及关联文件路径相对于输入根目录，冲突目标相对于输出根目录；单文件以其父目录作为输入根目录。每个逻辑输入对应一项。解包项用 `format` 表示包格式，并提供 `bytesWritten`；跨包覆盖记录目标路径和前一输入。诊断使用稳定的 `code`，并附上定位问题所需的文件名或路径。
+预览和执行报告中的顶层输入和输出使用绝对路径。任务输入及关联文件路径相对于输入根目录，冲突目标相对于输出根目录；单文件以其父目录作为输入根目录。每个逻辑输入对应一项。解包项用 `format` 表示包格式，并提供 `bytesWritten`；跨包覆盖记录目标路径和前一输入。诊断使用稳定的 `code`，并附上定位问题所需的文件名或路径。
 
 预览结果用 `dryRun: true` 区分，任务状态为 `planned`（可执行）、`partial`（已知只能部分执行）或 `failed`（已知无法执行）；汇总用 `planned` 代替 `succeeded`。预计目标和覆盖单独列出，实际写入数与覆盖数均为零。
 
@@ -239,9 +278,9 @@ Output: D:\Work\source
 
 | 退出码 | 条件 |
 | --- | --- |
-| `0` | 所有任务成功，或预览均可执行 |
-| `1` | 存在部分完成或失败、扫描出错，或未找到可处理的输入 |
-| `2` | 参数缺失、路径无效、直接原地输出等调用错误 |
+| `0` | 浏览或处理成功，或预览均可执行。单独的 `unmatched_include` 警告不影响成功 |
+| `1` | 存在部分完成或失败、扫描出错、未找到可处理的输入，或整批无匹配项（`no_matches`） |
+| `2` | 参数缺失或互斥、选择器或路径无效、直接原地输出等调用错误 |
 | `130` | 用户按 Ctrl+C 取消；停止后续任务，清理本次暂存文件 |
 
 ## 5. 源码移植与发布
@@ -260,6 +299,8 @@ Titanfall 系列 VPK 的压缩块按 [Crowbar 的 LZHAM 调用](https://github.c
 | --- | --- |
 | VPK v1/v2、VTMB、Titanfall 压缩与非压缩块、FPX、GMA、APK | 按格式对照提取结果，覆盖预加载、内嵌数据和合成的 `addon.json` |
 | 分别指定目录文件、数据卷和整个目录 | 三次得到同一资源树，每次该包只计一次 |
+| `000` 可读，`001` 缺失 | 浏览列出两个卷的路径。只选 `000` 时成功，只选 `001` 时失败，两卷都选时部分完成 |
+| 精确文件与目录选择重叠 | 预览与实际解包使用相同条目，保留原始重复项及覆盖顺序 |
 | 分卷缺失，另一包正常 | 报告缺失卷及受影响数量，可读条目和另一包正常输出，返回 `1` |
 | 两个包包含相同资源，多个 GMA 各有元数据 | 合并资源树，稳定保留后写内容，报告覆盖路径、来源及数量 |
 | GoldSrc 内嵌及外置纹理、多序列组、名称以数字结尾的独立模型 | 主模型与关联文件正确归组，独立模型不漏扫，外置文件不重复处理 |

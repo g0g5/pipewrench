@@ -103,12 +103,21 @@ Pipewrench saves profiles in `~/.config/pipewrench/profiles.toml`. See [Managing
 
 ## Unpack assets and decompile models
 
-Both commands work independently without a game profile. Pass a file or a directory to `-i` and a separate output directory to `-o`. Pipewrench scans input directories recursively and **overwrites existing files with the same paths**.
-
-Preview a VPK in JSON without writing files, extract it, then decompile the models it contains:
+Both commands work without a game profile. Pass a file or a directory to `-i`. Pipewrench scans directories recursively. To find a model and its materials, browse the archive and copy the paths into a preview.
 
 ```powershell
-pipewrench upack -i '.\packages\pak01_dir.vpk' -o '.\assets' --dry-run --json
+pipewrench upack -i '.\packages\pak01_dir.vpk' --list
+pipewrench upack -i '.\packages\pak01_dir.vpk' --list --json
+pipewrench upack -i '.\packages\pak01_dir.vpk' -o '.\assets' --include 'models/props/chair.mdl' --include 'materials/props/chair/' --dry-run --json
+```
+
+`--list` shows a tree. Add `--json` to read `path` and `kind` from each archive's `items[].entries`. Listing `pak01_dir.vpk` reads only the index and needs no output directory. You can see paths even when a data volume is missing. `--dry-run` checks the destination and the volumes needed for the selection. Inspect `plannedOutputs` and `plannedOverwrites`, then omit `--dry-run` to extract.
+
+Repeat `--include` for exact files or whole directories ending in `/`. Matching ignores case and accepts both `/` and `\`. Overlapping selections process each entry once. GMA's generated `addon.json` is included only for full extraction or when selected. If only some paths match, `unmatched_include` flags the rest. If none match across the batch, Pipewrench writes nothing and exits with code 1 (`no_matches`).
+
+Omit `--include` to unpack everything. For extraction and decompilation, choose a separate `-o` directory. Pipewrench **overwrites existing files with the same paths**.
+
+```powershell
 pipewrench upack -i '.\packages\pak01_dir.vpk' -o '.\assets'
 pipewrench decompile -i '.\assets\models' -o '.\source'
 ```
