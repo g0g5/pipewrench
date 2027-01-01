@@ -10,15 +10,29 @@ internal readonly record struct PackageBlock(long Offset, long Stored, long Deco
 }
 
 internal sealed record PackageEntry(string Name, List<PackageBlock> Blocks, string? Volume = null,
-    long PreloadOffset = 0, int PreloadSize = 0);
+    long PreloadOffset = 0, int PreloadSize = 0, Action<Stream>? Generate = null);
 
 internal sealed class PackageArchive(long dataEnd, long dataStart = 0)
 {
     public List<PackageEntry> Entries { get; } = [];
-    public byte[]? Addon { get; init; }
+
+    public ListedEntry[] ListEntries(CancellationToken token)
+    {
+        var result = new ListedEntry[Entries.Count];
+        int i = 0;
+        foreach (var entry in Entries)
+        {
+            token.ThrowIfCancellationRequested();
+            result[i++] = new(entry.Name.Replace('\\', '/'), entry.Generate == null ? "stored" : "generated");
+        }
+        return result;
+    }
 
     public void Extract(AssetTask task, Stream directory)
     {
+        task.Selection?.Filter(Entries, task.Token);
+        if (Entries.Count == 0) return;
+
         var volumes = new Dictionary<string, FileStream>(StringComparer.OrdinalIgnoreCase);
         try
         {
@@ -37,13 +51,15 @@ internal sealed class PackageArchive(long dataEnd, long dataStart = 0)
                 }
             }
 
-            if (Addon != null)
-                task.Write("addon.json", output => output.Write(Addon));
-
             byte[] buffer = new byte[65536];
             foreach (var entry in Entries)
             {
                 task.Token.ThrowIfCancellationRequested();
+                if (entry.Generate != null)
+                {
+                    task.Write(entry.Name, entry.Generate);
+                    continue;
+                }
                 Stream data = directory;
                 long end = dataEnd;
                 if (entry.Volume != null)

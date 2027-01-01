@@ -36,6 +36,8 @@ public sealed class HelpTests
         Assert.Contains($"pipewrench {command} ", help);
         Assert.Contains("-h, --help", help);
         foreach (string text in expected) Assert.Contains(text, help);
+        Assert.Equal(command == "upack", help.Contains("--list"));
+        Assert.Equal(command == "upack", help.Contains("--include"));
         Assert.Equal(help, Help(cli, command, "--help"));
         Assert.Equal(help, Help(cli, "help", command));
         Assert.Empty(Directory.GetFileSystemEntries(cli.Root));

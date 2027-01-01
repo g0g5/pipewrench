@@ -8,7 +8,8 @@ internal static class CommandHelp
           pipewrench profile [list|scan|create|edit|show|refresh|delete] [id]
           pipewrench tool <list|show|add|edit|remove|reset> [id] -p <profile>
           pipewrench run [tool] [-p <profile>] [--wait|--detach] [-- <args>...]
-          pipewrench upack -i <file|directory> -o <directory> [--dry-run] [--json]
+          pipewrench upack -i <file|directory> -o <directory> [--include <path>]... [--dry-run] [--json]
+          pipewrench upack -i <file|directory> --list [--json]
           pipewrench decompile -i <file|directory> -o <directory> [--dry-run] [--json]
           pipewrench install-skill [--global] [--agent <name>]
 
@@ -77,7 +78,7 @@ internal static class CommandHelp
             Usage:
               pipewrench {command} -i <file|directory> -o <directory> [options]
 
-            Required arguments:
+            {(command == "upack" ? "Required for extraction" : "Required arguments")}:
               -i, --input <file|directory>  Input {input} or directory (recursive)
               -o, --output <directory>      Separate output directory
 
@@ -92,6 +93,22 @@ internal static class CommandHelp
               pipewrench {command} -i {example} -o {output}
               pipewrench {command} -i input -o {output} --dry-run
             """);
+        if (command == "upack")
+            Console.WriteLine("""
+
+                Select archive entries:
+                  pipewrench upack -i pak01_dir.vpk -o assets --include models/one.mdl --include materials/
+
+                      --include <path>          Match an exact file or end a directory path with / or \
+                                                Repeat to select more paths. Matching ignores case.
+                      --include=<path>          Use for names that match options, e.g. --include=--json
+
+                Browse archive indexes:
+                  pipewrench upack -i <file|directory> --list [--json]
+
+                      --list                    Show the archive tree from its index
+                                                Cannot be combined with -o, --dry-run or --include
+                """);
     }
 
     private const string Run = """

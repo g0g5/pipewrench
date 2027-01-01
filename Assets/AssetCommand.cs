@@ -7,6 +7,7 @@ internal interface IAssetHandler
 {
     bool Supports(string extension);
     IEnumerable<string> Group(IReadOnlyList<string> files);
+    IEnumerable<string> Group(IReadOnlyList<string> files, bool allowIndexFallback, CancellationToken token) => Group(files);
     IEnumerable<string> CompanionCandidates(string source) => [];
     void Process(AssetTask task);
 }
@@ -23,6 +24,7 @@ internal sealed class AssetItem(string input, bool preview, bool model)
     public int FilesWritten { get; set; }
     public int Overwritten { get; set; }
     public long? BytesWritten { get; set; } = model ? null : 0;
+    internal ListedEntry[] Entries { get; set; } = [];
     public List<string> Dependencies { get; } = [];
     public List<string>? PlannedOutputs { get; } = preview ? [] : null;
     public List<string>? PlannedOverwrites { get; } = preview ? [] : null;
@@ -38,6 +40,7 @@ internal sealed record AssetReport(string Command, bool DryRun, string Input, st
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(AssetError))]
 [JsonSerializable(typeof(AssetReport))]
+[JsonSerializable(typeof(PackageListing))]
 internal partial class AssetJson : JsonSerializerContext;
 
 internal sealed class AssetCommand
@@ -51,10 +54,19 @@ internal sealed class AssetCommand
     public string Command { get; }
     public bool DryRun { get; }
     public string Input { get; }
-    public string Output { get; }
+    public bool ListOnly { get; }
+    public PackageSelection? Selection { get; }
+    private readonly string? outputDirectory;
+    public string Output => outputDirectory ?? throw new InvalidOperationException("Listing has no output directory.");
     public string InputRoot { get; }
     private readonly string? inputFile;
     public bool Model => Command == "decompile";
+
+    private const string IncludePrefix = "--include=";
+
+    private static bool IsOption(string arg) =>
+        arg is "-i" or "--input" or "-o" or "--output" or "--dry-run" or "--list" or "--include"
+            or "--json" or "-h" or "--help" || arg.StartsWith(IncludePrefix, StringComparison.Ordinal);
 
     private AssetCommand(string[] args)
     {
@@ -72,14 +84,29 @@ internal sealed class AssetCommand
                     output = args[++i];
                     break;
                 case "--dry-run": DryRun = true; break;
+                case "--list" when Command == "upack": ListOnly = true; break;
+                case "--include" when Command == "upack" && i + 1 < args.Length && !IsOption(args[i + 1]):
+                    (Selection ??= new()).Add(args[++i]);
+                    break;
+                case string arg when Command == "upack" && arg.StartsWith(IncludePrefix, StringComparison.Ordinal):
+                    (Selection ??= new()).Add(arg[IncludePrefix.Length..]);
+                    break;
                 case "--json": break;
                 default: throw new ArgumentException($"Invalid or incomplete argument: {args[i]}");
             }
         }
         if (string.IsNullOrWhiteSpace(input)) throw new ArgumentException("Specify -i <input>.");
-        if (string.IsNullOrWhiteSpace(output)) throw new ArgumentException("Specify -o <directory>.");
+        if (ListOnly)
+        {
+            if (output != null || DryRun || Selection != null)
+                throw new ArgumentException("--list cannot be combined with -o, --dry-run or --include.");
+        }
+        else
+        {
+            if (string.IsNullOrWhiteSpace(output)) throw new ArgumentException("Specify -o <directory>.");
+            outputDirectory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(output));
+        }
         Input = Path.TrimEndingDirectorySeparator(Path.GetFullPath(input));
-        Output = Path.TrimEndingDirectorySeparator(Path.GetFullPath(output));
         if (!File.Exists(Input) && !Directory.Exists(Input))
             throw new ArgumentException($"Input not found: {Input}");
         // Keep Input as supplied for reporting, but use physical paths for
@@ -97,6 +124,7 @@ internal sealed class AssetCommand
                 linkedParent = Path.GetDirectoryName(target.FullName);
             }
         }
+        if (ListOnly) return;
         if (InputRoot.Equals(Output, StringComparison.OrdinalIgnoreCase) ||
             Output.Equals(linkedParent, StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("In-place output is not allowed. Specify a separate -o directory.");
@@ -138,7 +166,8 @@ internal sealed class AssetCommand
 
         batch.Report(json);
         if (cancellation.IsCancellationRequested) return 130;
-        return batch.diagnostics.Count > 0 || batch.items.Any(i => i.Status is "failed" or "partial") ? 1 : 0;
+        return batch.diagnostics.Any(d => d.Code != "unmatched_include") ||
+            batch.items.Any(i => i.Status is "failed" or "partial") ? 1 : 0;
     }
 
     public string? OwnerOf(string path) => owners.GetValueOrDefault(path);
@@ -169,9 +198,10 @@ internal sealed class AssetCommand
 
     private void Execute(IAssetHandler handler, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         string[] files = inputFile != null ? [inputFile] : Scan(handler, token).ToArray();
         inputs.UnionWith(files);
-        var sources = handler.Group(files)
+        var sources = handler.Group(files, allowIndexFallback: ListOnly || Selection != null, token)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(f => Path.GetRelativePath(InputRoot, f), StringComparer.OrdinalIgnoreCase)
             .ThenBy(f => Path.GetRelativePath(InputRoot, f), StringComparer.Ordinal)
@@ -179,8 +209,9 @@ internal sealed class AssetCommand
         inputs.UnionWith(sources);
         // Only ancestor outputs can reach sibling companions. Reserve them
         // before any earlier task can overwrite or manufacture a dependency.
-        string outputPrefix = Path.EndsInDirectorySeparator(Output) ? Output : Output + Path.DirectorySeparatorChar;
-        if (InputRoot.StartsWith(outputPrefix, StringComparison.OrdinalIgnoreCase))
+        if (outputDirectory != null && InputRoot.StartsWith(
+            Path.EndsInDirectorySeparator(Output) ? Output : Output + Path.DirectorySeparatorChar,
+            StringComparison.OrdinalIgnoreCase))
         {
             foreach (var source in sources)
             {
@@ -209,6 +240,7 @@ internal sealed class AssetCommand
                 if (item.FilesWritten > 0) item.Status = "partial";
             }
         }
+        Selection?.Report(diagnostics);
     }
 
     private IEnumerable<string> Scan(IAssetHandler handler, CancellationToken token)
@@ -230,7 +262,7 @@ internal sealed class AssetCommand
                 if (child.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
                 if (child is DirectoryInfo)
                 {
-                    if (!child.FullName.Equals(Output, StringComparison.OrdinalIgnoreCase))
+                    if (!child.FullName.Equals(outputDirectory, StringComparison.OrdinalIgnoreCase))
                         pending.Push(child.FullName);
                 }
                 else if (handler.Supports(child.Extension)) yield return child.FullName;
@@ -240,6 +272,11 @@ internal sealed class AssetCommand
 
     private void Report(bool json)
     {
+        if (ListOnly)
+        {
+            PackageListing.Print(Input, items, diagnostics, json);
+            return;
+        }
         int partial = items.Count(i => i.Status == "partial");
         int failed = items.Count(i => i.Status == "failed");
         int good = items.Count - partial - failed;

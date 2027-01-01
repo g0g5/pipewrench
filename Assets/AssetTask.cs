@@ -13,6 +13,9 @@ internal sealed class AssetTask(AssetCommand batch, string source, AssetItem ite
     public string Source => source;
     public string InputRoot => batch.InputRoot;
     public bool DryRun => batch.DryRun;
+    public bool ListOnly => batch.ListOnly;
+    public PackageSelection? Selection => batch.Selection;
+    public ListedEntry[] Entries { set => item.Entries = value; }
     public CancellationToken Token => token;
     public string? Format { get => item.Format; set => item.Format = value; }
     public int? Version { get => item.Version; set => item.Version = value; }

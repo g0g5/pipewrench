@@ -7,28 +7,41 @@ internal static class Vpk
     private const uint Titanfall = 196610;
     private const ushort Embedded = 0x7FFF;
 
-    public static string DirectoryFile(string file)
+    public static string DirectoryFile(string file, bool allowIndexFallback, CancellationToken token,
+        Func<string, string, bool> isReferenced)
     {
         string stem = Path.GetFileNameWithoutExtension(file);
         int split = stem.LastIndexOf('_');
         if (split < 0 || stem.Length - split < 4 || stem.AsSpan(split + 1).ContainsAnyExceptInRange('0', '9'))
             return file;
 
-        using var reader = new BinaryReader(File.OpenRead(file));
         bool fpx = Path.GetExtension(file).Equals(".fpx", StringComparison.OrdinalIgnoreCase);
-        if (reader.BaseStream.Length >= 4 && reader.ReadUInt32() is Valve or Fpx)
-            return file;
-        if (!fpx && BloodlinesDirectory(reader) != null)
-            return file;
-
         string folder = Path.GetDirectoryName(file)!;
         string name = stem[..split] + (fpx ? "_fdr.fpx" : "_dir.vpk");
         string directory = Path.Combine(folder, name);
         // Titanfall prefixes localized directory files, but not data volumes.
         if (!fpx && name.StartsWith("client", StringComparison.OrdinalIgnoreCase) && !File.Exists(directory))
-            return Directory.EnumerateFiles(folder, "*" + name)
+            directory = Directory.EnumerateFiles(folder, "*" + name)
                 .Order(StringComparer.OrdinalIgnoreCase).FirstOrDefault() ?? directory;
-        return directory;
+
+        try
+        {
+            using var reader = new PackageReader(File.OpenRead(file), token);
+            if (reader.BaseStream.Length < 4 || reader.ReadUInt32() is not (Valve or Fpx))
+                return !fpx && BloodlinesDirectory(reader) != null ? file : directory;
+
+            // Raw volume data may start with a signature. A valid index still wins.
+            if (!File.Exists(directory)) return file;
+            reader.BaseStream.Position = 0;
+            Read(reader, file);
+            return file;
+        }
+        catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException ||
+                                   (allowIndexFallback && ex is IOException or UnauthorizedAccessException))
+        {
+            // Keep unreferenced files so Process reports the original error.
+            return isReferenced(directory, file) ? directory : file;
+        }
     }
 
     public static PackageArchive Read(PackageReader reader, string file)

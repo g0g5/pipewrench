@@ -19,11 +19,13 @@ public sealed class UpackTests : IDisposable
         File.WriteAllText(At(name), data);
     }
 
-    private JsonElement Run(string input, int exit = 0, bool preview = false, string output = "out")
+    private JsonElement Run(string input, int exit = 0, bool preview = false, string output = "out",
+        params string[] includes)
     {
+        var options = includes.SelectMany(path => new[] { "--include", path });
         var result = preview
-            ? cli.Run("upack", "--input", input, "--output", output, "--dry-run", "--json")
-            : cli.Run("upack", "-i", input, "-o", output, "--json");
+            ? cli.Run(["upack", "--input", input, "--output", output, "--dry-run", "--json", .. options])
+            : cli.Run(["upack", "-i", input, "-o", output, "--json", .. options]);
         Assert.Equal(exit, result.ExitCode);
         var json = result.Json;
         Assert.Equal("upack", json.GetProperty("command").GetString());
@@ -63,6 +65,299 @@ public sealed class UpackTests : IDisposable
 
     private static string[] Paths(JsonElement item, string key) =>
         item.GetProperty(key).EnumerateArray().Select(p => p.GetString()!.Replace('/', '\\')).Order().ToArray();
+
+    private JsonElement Include(string input, int exit, params string[] selectors)
+    {
+        var result = cli.Run(["upack", "-i", input, "-o", "out", "--json",
+            .. selectors.SelectMany(path => new[] { "--include", path })]);
+        Assert.True(result.ExitCode == exit, result.Stderr);
+        return result.Json;
+    }
+
+    [Fact]
+    public void ListedFileAndOverlappingSubtreesKeepOriginalPathsAndEntryOrder()
+    {
+        Apk(At("game.apk"), (@"Models\Chair.mdl", "chair"), ("Models/Chair.mdl.bak", "skip"),
+            ("Mat/Chair/a.vmt", "base"), (@"Mat\Chair\Sub\b.vtf", "tex"),
+            ("Mat/Chair/a.vmt", "patch"), ("Mat/Chair_old/c.vmt", "skip"));
+        var listing = cli.Run("upack", "-i", "game.apk", "--list", "--json").Json;
+        string model = listing.GetProperty("items")[0].GetProperty("entries")[0].GetProperty("path").GetString()!;
+
+        var report = Include("game.apk", 0, model, @"mat\CHAIR\", "Mat/Chair/Sub/", "mat/chair/sub/b.vtf");
+        Assert.Empty(report.GetProperty("diagnostics").EnumerateArray());
+        Check(report, 1, 0, 0, 4, 1);
+        Assert.Equal("patch", Read("Mat/Chair/a.vmt"));
+        Assert.Equal("tex", Read("Mat/Chair/Sub/b.vtf"));
+        Assert.Equal("chair", Read(model));
+        Assert.Equal(new[] { "Mat/Chair/Sub/b.vtf", "Mat/Chair/a.vmt", "Models/Chair.mdl" },
+            Directory.GetFiles(At("out"), "*", SearchOption.AllDirectories)
+                .Select(p => Path.GetRelativePath(At("out"), p).Replace('\\', '/')).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void BatchWarnsOnlyForGloballyUnmatchedSelectorsAndKeepsOverwriteOrder()
+    {
+        Directory.CreateDirectory(At("packs"));
+        Apk(At("packs/a.apk"), ("same.txt", "a"));
+        Apk(At("packs/b.apk"), ("unrelated.txt", "skip"));
+        Apk(At("packs/c.apk"), ("same.txt", "c"), ("only.txt", "last"));
+
+        var report = Include("packs", 0, "SAME.txt", "only.txt", "missing.txt");
+        var warning = Assert.Single(report.GetProperty("diagnostics").EnumerateArray());
+        Assert.Equal("unmatched_include", warning.GetProperty("code").GetString());
+        Assert.Contains("missing.txt", warning.GetRawText());
+        Assert.Equal(3, report.GetProperty("summary").GetProperty("filesWritten").GetInt32());
+        Assert.Equal(1, report.GetProperty("summary").GetProperty("overwritten").GetInt32());
+        var diagnostics = report.GetProperty("items").EnumerateArray().SelectMany(i => i.GetProperty("diagnostics").EnumerateArray());
+        Assert.Equal("a.apk", Assert.Single(diagnostics).GetProperty("previousInput").GetString());
+        Assert.Equal("c", Read("same.txt"));
+        Assert.Equal("last", Read("only.txt"));
+        Assert.False(File.Exists(At("out/unrelated.txt")));
+    }
+
+    [Fact]
+    public void NoMatchesAcrossBatchCreatesNothingAndRequiresTrailingSeparatorForSubtrees()
+    {
+        Directory.CreateDirectory(At("packs"));
+        Apk(At("packs/a.apk"), ("dir/child.txt", "skip"));
+        Apk(At("packs/b.apk"), ("file.txt", "skip"));
+
+        var report = Include("packs", 1, "dir", "file.txt/");
+        Assert.Contains(report.GetProperty("diagnostics").EnumerateArray(),
+            d => d.GetProperty("code").GetString() == "no_matches");
+        Assert.False(Directory.Exists(At("out")));
+    }
+
+    [Theory]
+    [InlineData("bad.apk", "processing_error")]
+    [InlineData("pak_dir.vpk", "missing_volume")]
+    public void UnreadableIndexOrMatchedButUnavailableEntryIsNotNoMatches(string input, string code)
+    {
+        if (input.EndsWith(".apk")) Put(input, "bad");
+        else Vpk(At(input), 1, "", new Entry("item.txt", 5, Volume: 1));
+
+        var report = Include(input, 1, "item.txt");
+        Assert.Contains(report.GetProperty("items")[0].GetProperty("diagnostics").EnumerateArray(),
+            d => d.GetProperty("code").GetString() == code);
+        Assert.DoesNotContain("no_matches", report.GetRawText());
+        Assert.False(Directory.Exists(At("out")));
+    }
+
+    [Fact]
+    public void IncludeIsOnlyForUpack()
+    {
+        Put("model.mdl", "bad");
+        Assert.Equal(2, cli.Run("decompile", "-i", "model.mdl", "-o", "out", "--include", "file").ExitCode);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("/root")]
+    [InlineData(@"C:\root")]
+    [InlineData(".")]
+    [InlineData(@"dir\..\file")]
+    [InlineData("dir/./file")]
+    [InlineData("dir//file")]
+    public void InvalidIncludeRejectsWholeCommandBeforeWriting(string invalid)
+    {
+        Apk(At("game.apk"), ("file", "ok"));
+        Assert.Equal(2, cli.Run("upack", "-i", "game.apk", "-o", "out", "--include", "file", "--include", invalid).ExitCode);
+        Assert.False(Directory.Exists(At("out")));
+    }
+
+    [Theory]
+    [InlineData(@"packs\pak_003.vpk")]
+    [InlineData("packs")]
+    public void IncludeFindsNumberedArchiveEvenBesideUnrelatedIndex(string input)
+    {
+        Directory.CreateDirectory(At("packs"));
+        Vpk(At("packs/pak_003.vpk"), 1, "own", new Entry("own.txt", 3));
+        Vpk(At("packs/pak_dir.vpk"), 2, "other", new Entry("other.txt", 5));
+        var report = Include(input, 0, "own.txt");
+        Assert.Equal(1, report.GetProperty("summary").GetProperty("filesWritten").GetInt32());
+        Assert.Equal("own", Read("own.txt"));
+    }
+
+    [Fact]
+    public void ListedDashPrefixedFileCanBeSelectedVerbatim()
+    {
+        Apk(At("game.apk"), ("-chair.mdl", "chair"), ("skip.txt", "skip"));
+        var listing = cli.Run("upack", "-i", "game.apk", "--list", "--json").Json;
+        string name = listing.GetProperty("items")[0].GetProperty("entries")[0].GetProperty("path").GetString()!;
+        Assert.Equal("-chair.mdl", name);
+        Check(Include("game.apk", 0, name), 1, 0, 0, 1, 0);
+        Assert.Equal("chair", Read(name));
+    }
+
+    [Fact]
+    public void JsonSwitchCannotSupplyMissingIncludeValue()
+    {
+        Apk(At("game.apk"), ("--json", "skip"));
+        Assert.Equal(2, cli.Run("upack", "-i", "game.apk", "-o", "out", "--include", "--json").ExitCode);
+        Assert.False(Directory.Exists(At("out")));
+    }
+
+    [Theory]
+    [InlineData("pick/zero.txt", true, false)]
+    [InlineData("pick/one.txt", false, true)]
+    [InlineData("pick/", true, true)]
+    public void SelectionLimitsVolumesRangesDiagnosticsAndOverwrites(string selector, bool zero, bool one)
+    {
+        Put("pak_000.vpk", "zero");
+        Vpk(At("pak_dir.vpk"), 2, "", new Entry("pick/zero.txt", 4, Volume: 0),
+            new Entry("pick/one.txt", 3, Volume: 1), new Entry("other.txt", 3, Volume: 1),
+            new Entry("truncated.txt", 99, Volume: 0));
+        Put("out/pick/zero.txt", "old");
+        Put("out/other.txt", "keep");
+        List<string> dependencies = [];
+        if (zero) dependencies.Add("pak_000.vpk");
+        if (one) dependencies.Add("pak_001.vpk");
+        foreach (bool preview in new[] { true, false })
+        {
+            var report = Run("pak_dir.vpk", one ? 1 : 0, preview, includes: [selector]);
+            int writes = !preview && zero ? 1 : 0;
+            var item = Assert.Single(Check(report, one ? 0 : 1, zero && one ? 1 : 0, zero ? 0 : 1, writes, writes));
+            Assert.Empty(report.GetProperty("diagnostics").EnumerateArray());
+            Assert.Equal(dependencies, Paths(item, "dependencies"));
+            var diagnostics = item.GetProperty("diagnostics").EnumerateArray();
+            if (one)
+            {
+                var issue = Assert.Single(diagnostics);
+                Assert.Equal("missing_volume", issue.GetProperty("code").GetString());
+                Assert.Equal("pak_001.vpk", issue.GetProperty("path").GetString());
+                Assert.Equal(1, issue.GetProperty("affectedEntries").GetInt32());
+            }
+            else Assert.Empty(diagnostics);
+            if (preview)
+            {
+                string[] expected = zero ? [@"pick\zero.txt"] : [];
+                Assert.Equal(expected, Paths(item, "plannedOutputs"));
+                Assert.Equal(expected, Paths(item, "plannedOverwrites"));
+            }
+            Assert.Equal(writes == 1 ? "zero" : "old", Read("pick/zero.txt"));
+            Assert.Equal("keep", Read("other.txt"));
+            Assert.False(File.Exists(At("out/pick/one.txt")));
+        }
+    }
+
+    [Theory]
+    [InlineData("lua/init.lua", "lua/init.lua", 1)]
+    [InlineData("lua/init.lua", "addon.json", 1)]
+    [InlineData("addon.json", "addon.json", 2)]
+    public void GmaGeneratesOnlySelectedMetadataBeforeSameNamedStoredEntry(string stored, string selected, int writes)
+    {
+        Gma(At("mod.gma"), "Map", stored);
+        var plan = Assert.Single(Check(Run("mod.gma", preview: true, includes: [selected]), 1, 0, 0, 0, 0));
+        Assert.Equal(Enumerable.Repeat(selected.Replace('/', '\\'), writes), Paths(plan, "plannedOutputs"));
+        Assert.Equal(writes - 1, Paths(plan, "plannedOverwrites").Length);
+        Assert.False(Directory.Exists(At("out")));
+        Check(Include("mod.gma", 0, selected), 1, 0, 0, writes, writes - 1);
+        if (selected == stored) Assert.Equal("Map", Read(selected));
+        else Assert.Equal("Map", JsonSerializer.Deserialize<JsonElement>(Read(selected)).GetProperty("title").GetString());
+        Assert.Single(Directory.GetFiles(At("out"), "*", SearchOption.AllDirectories));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SelectionStillProtectsUnselectedCompanionsAndRejectsSelectedTraversal(bool preview)
+    {
+        Directory.CreateDirectory(At("src"));
+        Apk(At("src/a.apk"), ("src/b_000.vpk", "bad"), ("src/../escape", "bad"),
+            ("ignored/../other", "skip"), ("src/safe.txt", "ok"));
+        Vpk(At("src/b_dir.vpk"), 1, "", new Entry("skip.txt", 3, Volume: 0));
+
+        var report = Run("src", 1, preview, output: ".", includes: ["src/"]);
+        var item = report.GetProperty("items")[0];
+        Assert.Equal("partial", item.GetProperty("status").GetString());
+        var rejected = item.GetProperty("diagnostics").EnumerateArray()
+            .Select(d => d.GetProperty("path").GetString()!.Replace('/', '\\')).Order(StringComparer.Ordinal);
+        Assert.Equal(new[] { @"src\..\escape", @"src\b_000.vpk" }, rejected);
+        if (preview) Assert.Equal(new[] { @"src\safe.txt" }, Paths(item, "plannedOutputs"));
+        else Assert.Equal("ok", File.ReadAllText(At("src/safe.txt")));
+        Assert.False(File.Exists(At("src/b_000.vpk")));
+        Assert.False(File.Exists(At("escape")));
+        Assert.False(File.Exists(At("other")));
+    }
+
+    public static IEnumerable<object[]> SignatureCollisions =>
+        from extension in new[] { "vpk", "fpx" }
+        from scan in new[] { false, true }
+        from mode in new[] { "list", "include", "full" }
+        select new object[] { extension, scan, mode };
+
+    [Theory]
+    [MemberData(nameof(SignatureCollisions))]
+    public void ReferencedDataWithArchiveSignatureBelongsToOnePackage(string extension, bool scan, string mode)
+    {
+        Directory.CreateDirectory(At("packs"));
+        string index = extension == "vpk" ? "pak_dir.vpk" : "pak_fdr.fpx";
+        string volume = Path.Combine("packs", "pak_000." + extension);
+        // FPX even has a plausible v1 header and tree length, but an unterminated directory.
+        byte[] data = extension == "vpk" ? [0x34, 0x12, 0xaa, 0x55]
+            : [0x32, 0x41, 0xff, 0x33, 1, 0, 0, 0, 64, 0, 0, 0, .. Enumerable.Repeat((byte)'x', 64)];
+        File.WriteAllBytes(At(volume), data);
+        Vpk(At("packs/" + index), 1, "", new Entry("one.bin", data.Length, Volume: 0));
+
+        string input = scan ? "packs" : volume;
+        var result = mode switch
+        {
+            "list" => cli.Run("upack", "-i", input, "--list", "--json"),
+            "include" => cli.Run("upack", "-i", input, "-o", "out", "--include", "one.bin", "--json"),
+            _ => cli.Run("upack", "-i", input, "-o", "out", "--json")
+        };
+        Assert.True(result.ExitCode == 0, result.Stderr);
+        var item = Assert.Single(result.Json.GetProperty("items").EnumerateArray());
+        Assert.Equal(index, item.GetProperty("input").GetString());
+        if (mode == "list")
+            Assert.Equal("one.bin", Assert.Single(item.GetProperty("entries").EnumerateArray()).GetProperty("path").GetString());
+        else Assert.Equal(data, File.ReadAllBytes(At("out/one.bin")));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ValidNumberedIndexWinsEvenWhenReferencedAndUnreferencedDamageIsReported(bool valid)
+    {
+        Vpk(At("pak_000.vpk"), 1, "", new Entry("own.bin", 0));
+        if (!valid)
+        {
+            using var file = File.OpenWrite(At("pak_000.vpk"));
+            file.SetLength(file.Length - 1);
+        }
+        Vpk(At("pak_dir.vpk"), 1, "", new Entry("other.bin", 4, Volume: valid ? (ushort)0 : (ushort)1));
+
+        var result = cli.Run("upack", "-i", "pak_000.vpk", "--list", "--json");
+        Assert.Equal(valid ? 0 : 1, result.ExitCode);
+        var item = Assert.Single(result.Json.GetProperty("items").EnumerateArray());
+        Assert.Equal("pak_000.vpk", item.GetProperty("input").GetString());
+        if (valid) Assert.Equal("own.bin", item.GetProperty("entries")[0].GetProperty("path").GetString());
+        else Assert.NotEmpty(item.GetProperty("diagnostics").EnumerateArray());
+    }
+
+    [Theory]
+    [InlineData(true, "src/pak_001.vpk/chair.mdl", 1)]
+    [InlineData(false, "src/pak_001.vpk/chair.mdl", 1)]
+    [InlineData(true, "src/pak_001.vpk.old/chair.mdl", 0)]
+    [InlineData(false, "src/pak_001.vpk.old/chair.mdl", 0)]
+    public void MissingCompanionCannotBecomeAnOutputDirectory(bool preview, string selected, int exit)
+    {
+        Directory.CreateDirectory(At("src"));
+        Vpk(At("src/pak_dir.vpk"), 1, "ok", new Entry(selected, 2), new Entry("skip.bin", 3, Volume: 1));
+
+        var report = Run(@"src\pak_dir.vpk", exit, preview, output: ".", includes: [selected]);
+        var item = Assert.Single(report.GetProperty("items").EnumerateArray());
+        Assert.Empty(Paths(item, "dependencies"));
+        Assert.False(Directory.Exists(At("src/pak_001.vpk")));
+        if (exit == 1)
+        {
+            var issue = Assert.Single(item.GetProperty("diagnostics").EnumerateArray());
+            Assert.Equal("output_error", issue.GetProperty("code").GetString());
+            if (preview) Assert.Empty(Paths(item, "plannedOutputs"));
+        }
+        else if (preview) Assert.Equal(new[] { selected.Replace('/', '\\') }, Paths(item, "plannedOutputs"));
+        else Assert.Equal("ok", File.ReadAllText(At(selected)));
+    }
 
     [Theory]
     [InlineData(1)]

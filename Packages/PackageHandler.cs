@@ -8,35 +8,48 @@ internal sealed class PackageHandler : IAssetHandler
 {
     public bool Supports(string extension) => extension.ToLowerInvariant() is ".vpk" or ".fpx" or ".gma" or ".apk";
 
-    public IEnumerable<string> Group(IReadOnlyList<string> files)
+    public IEnumerable<string> Group(IReadOnlyList<string> files) => Group(files, false, CancellationToken.None);
+
+    public IEnumerable<string> Group(IReadOnlyList<string> files, bool allowIndexFallback, CancellationToken token)
     {
+        var references = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         foreach (var file in files)
         {
+            token.ThrowIfCancellationRequested();
             string source = file;
             try
             {
                 if (Path.GetExtension(file).ToLowerInvariant() is ".vpk" or ".fpx")
-                    source = Vpk.DirectoryFile(file);
+                    source = Vpk.DirectoryFile(file, allowIndexFallback, token, IsReferenced);
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
             {
                 // Keep inaccessible candidates so Process can report the failure.
             }
             yield return source;
         }
+
+        bool IsReferenced(string directory, string file)
+        {
+            if (!references.TryGetValue(directory, out var volumes))
+                references[directory] = volumes = ReadVolumes(directory, token);
+            return volumes.Contains(file);
+        }
     }
 
-    public IEnumerable<string> CompanionCandidates(string source)
+    public IEnumerable<string> CompanionCandidates(string source) =>
+        Path.GetExtension(source).ToLowerInvariant() is ".vpk" or ".fpx"
+            ? ReadVolumes(source, CancellationToken.None) : [];
+
+    private static HashSet<string> ReadVolumes(string source, CancellationToken token)
     {
-        if (Path.GetExtension(source).ToLowerInvariant() is not (".vpk" or ".fpx"))
-            return [];
         try
         {
-            using var reader = new PackageReader(File.OpenRead(source), CancellationToken.None);
+            using var reader = new PackageReader(File.OpenRead(source), token);
             // Keep only volume names, including missing volumes. Otherwise a
             // preceding package could supply new input for a later one.
             return Vpk.Read(reader, source).Entries.Select(entry => entry.Volume)
-                .OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+                .OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
@@ -55,7 +68,10 @@ internal sealed class PackageHandler : IAssetHandler
             "gma" => ReadGma(reader),
             _ => Vpk.Read(reader, task.Source)
         };
-        archive.Extract(task, reader.BaseStream);
+        if (task.ListOnly)
+            task.Entries = archive.ListEntries(task.Token);
+        else
+            archive.Extract(task, reader.BaseStream);
     }
 
     private static PackageArchive ReadApk(PackageReader reader)
@@ -96,11 +112,14 @@ internal sealed class PackageHandler : IAssetHandler
         reader.ReadText(); // author
         reader.ReadUInt32(); // addon version
 
-        // Preserve GmaFile.GetAddonJsonText's literal substitutions, including
-        // its newline conversion and ASCII encoding, rather than reformat JSON.
-        string json = description.Replace("\"description\":", "\"title\":")
-            .Replace("\"Description\",", $"\"{title}\",").Trim().Replace("\n", "\r\n");
-        var archive = new PackageArchive(reader.BaseStream.Length) { Addon = Encoding.ASCII.GetBytes(json) };
+        var archive = new PackageArchive(reader.BaseStream.Length);
+        archive.Entries.Add(new("addon.json", [], Generate: output =>
+        {
+            // Preserve GmaFile.GetAddonJsonText's literal substitutions and encoding.
+            string json = description.Replace("\"description\":", "\"title\":")
+                .Replace("\"Description\",", $"\"{title}\",").Trim().Replace("\n", "\r\n");
+            output.Write(Encoding.ASCII.GetBytes(json));
+        }));
         List<(string Name, long Size)> directory = [];
         while (reader.ReadUInt32() != 0)
         {

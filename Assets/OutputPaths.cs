@@ -19,10 +19,12 @@ internal static class OutputPaths
     }
 
     // Reject redirects even when they lie above a not-yet-created output directory.
-    public static void CheckDirectory(string directory)
+    public static void CheckDirectory(string directory, HashSet<string>? inputs = null)
     {
         for (var dir = new DirectoryInfo(directory); dir != null; dir = dir.Parent)
         {
+            if (inputs?.Contains(dir.FullName) == true)
+                throw new IOException($"Cannot use an input file as a directory: {dir.FullName}");
             var attributes = Attributes(dir.FullName);
             if (attributes != null && (!attributes.Value.HasFlag(FileAttributes.Directory) ||
                                         attributes.Value.HasFlag(FileAttributes.ReparsePoint)))
@@ -37,7 +39,7 @@ internal static class OutputPaths
         catch (DirectoryNotFoundException) { return null; }
     }
 
-    public static string Target(string root, string relative, HashSet<string> inputs)
+    public static void ValidateRelative(string relative)
     {
         if (Path.IsPathRooted(relative)) throw new InvalidDataException("Absolute output path.");
         foreach (var part in relative.Split(['/', '\\']))
@@ -50,10 +52,14 @@ internal static class OutputPaths
                  "0123456789¹²³".Contains(stem[3])))
                 throw new InvalidDataException($"Reserved device name: {part}");
         }
+    }
 
+    public static string Target(string root, string relative, HashSet<string> inputs)
+    {
+        ValidateRelative(relative);
         string target = Path.GetFullPath(relative, root);
         if (inputs.Contains(target)) throw new IOException("Cannot overwrite an input file.");
-        CheckDirectory(Path.GetDirectoryName(target)!);
+        CheckDirectory(Path.GetDirectoryName(target)!, inputs);
         if ((Attributes(target) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) is > 0)
             throw new IOException("Target is a directory or link.");
         return target;

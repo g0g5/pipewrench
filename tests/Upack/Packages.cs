@@ -89,7 +89,7 @@ internal static class Packages
         writer.Write((byte)0);
     }
 
-    internal static void Gma(string file, string title)
+    internal static void Gma(string file, string title, string storedPath = "lua/init.lua")
     {
         using var writer = new BinaryWriter(File.Create(file));
         writer.Write("GMAD"u8);
@@ -100,7 +100,7 @@ internal static class Packages
         writer.Z("Author");
         writer.Write(1);
         writer.Write(1);
-        writer.Z("lua/init.lua");
+        writer.Z(storedPath);
         writer.Write((long)title.Length);
         writer.Write(0);
         writer.Write(0);
