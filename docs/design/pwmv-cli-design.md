@@ -2,7 +2,7 @@
 
 `pwmv` 是 Pipewrench 自有的模型查看器模块，也是可独立调用的命令行程序。每个会话加载一个模型，保留相机、动画和显示状态。用户或 AI Agent 可以跨命令观察图片、调整参数、比较结果，最后关闭会话。
 
-采用**显式会话、默认暂停、操作后出图**的交互方式。以下是面向 Windows x64 的交互约定，后端实现依据及待验证项见[实现调研](pwmv-implementation-research.md)。
+采用**显式会话、默认暂停、操作后出图**的交互方式。以下是面向 Windows x64 的交互约定，后端结构、渲染基准和验收方法见[实现设计](pwmv-implementation-design.md)。
 
 ## 1. 从打开模型到比较图片
 
@@ -87,11 +87,21 @@ pwmv close -s <id>
 
 Profile 使用 [Pipewrench 游戏环境](game-tool-management.md)中的有效 `engine` 和 `installDir`。内容目录优先取 `--game-dir`，其次取匹配模板的 `Mod`；手动 Profile 无法确定时返回 `game_dir_required`。打开时固定本次环境，后续配置修改不影响存活会话。
 
+支持的资源包格式与 `upack` 一致，模型版本与 `decompile` 一致。后端由 MDL 版本决定，渲染基准由后端和 Profile 决定，并在 `baseline` 字段中返回：
+
+| `baseline` | 对齐对象 | 选用条件 |
+|---|---|---|
+| `hl25` | Half-Life 25 周年版 | GoldSrc 模型 |
+| `sdk2013sp` | Source SDK 2013 单人版 x86 | Profile 使用 `sdk2013sp` 模板 |
+| `sdk2013mp` | Source SDK 2013 多人版 x64 | 其余 Source Profile |
+
+模型与 Profile 的引擎不一致时，返回 `profile_mismatch`。
+
+没有对应官方基准的模型版本仍可预览，按所选基准的规则绘制，并返回 `unverified_format` 警告。各版本的承诺见[支持范围](pwmv-implementation-design.md#12-支持范围)。
+
 ### Source
 
-必须指定 Profile，用有效 `installDir` 定位内容。`--game-dir` 指向包含 `gameinfo.txt` 的目录。自研 C# 后端 `source-managed` 读取松散文件和 VPK，通过公共 D3D11 绘制。游戏程序的位数不参与后端选择，预览不加载游戏 DLL 或执行模组着色器。
-
-首批用 `sdk2013sp` 的 `hl2` 内容验收。可用性取决于实际资源路径、文件格式和模型数据，详见[实现调研](pwmv-implementation-research.md#3-source-自研渲染后端)。
+必须指定 Profile，用有效 `installDir` 定位内容。`--game-dir` 指向包含 `gameinfo.txt` 的目录。后端 `source-managed` 读取松散文件和资源包，用自研渲染器绘制。
 
 ```powershell
 pwmv open -p demo-source -i 'game:models/demo/guard.mdl'
@@ -102,21 +112,23 @@ pwmv open -p demo-source -i 'D:\work\my-mod\models\demo\guard.mdl'
 
 本地输入须能从目录结构唯一确定 `models/…` 虚拟路径。无法确定时返回 `invalid_model_path`，提示将文件置于 `<内容根>\models\…`；不猜测材质目录，不把文件复制进游戏。若实际解析到其他同名模型，加载失败并报告冲突。
 
-**默认回退按材质生效。** `textured` 模式下，常用材质按支持的参数绘制，省略未实现的效果。自定义 Shader 有可读基础贴图时，使用该贴图和默认光照，按不透明材质绘制。材质缺失、损坏或基础贴图不可用时，使用有光照的不透明中性灰。其他网格保持原效果。即使全部材质回退，几何有效时仍可打开、检查动作和出图。
+**标准 Shader 按渲染基准绘制。** 材质用到尚未实现的参数时，绘制已支持的部分，并返回 `material_incomplete` 警告。
 
-- `capabilities` 说明通用材质能力及限制。同名 Shader 在模组中的表现可能不同。发生回退时，`state` 和图片结果的 `warnings` 汇总受影响的材质数量和原因，`inspect materials` 可查原 Shader、实际绘制方式和可确定的缺失路径。回退自动生效，`settings.mode` 保持 `textured`。
+**其他材质逐个回退。** 自定义 Shader 有可读基础贴图时，使用该贴图和默认光照，按不透明材质绘制。材质缺失、损坏或基础贴图不可用时，使用有光照的不透明中性灰。两种情况都返回 `material_fallback` 警告，其他网格保持原效果。即使全部材质回退，几何有效时仍可打开、检查动作和出图。
+
+- `state` 和图片结果的 `warnings` 按警告码汇总受影响的材质数量和原因。`inspect materials` 逐项列出原 Shader、实际绘制方式、未实现的参数和可确定的缺失路径。回退自动生效，`settings.mode` 保持 `textured`。
 - 包含模型或外部动画不可用时，保留可独立采样的动作，报告受影响的序列。无可用动作时使用绑定姿态。缺少必需的几何伴随文件返回 `missing_dependency`，根模型损坏、几何不匹配或索引越界返回 `invalid_model`。
 
 ### GoldSrc
 
-首版面向标准 Studio MDL v10。本地文件可省略 Profile；`game:` 输入首版按指定内容目录查找松散文件，归档搜索和不同 Mod 的继承规则按后端能力扩展。
+后端 `goldsrc-managed` 支持 MDL v10 和 v6。本地文件可省略 Profile；`game:` 输入从内容目录开始，按 Mod 的继承关系查找。
 
 - 主模型缺失、结构损坏、输入实际为纹理文件或序列组时，打开失败。
 - 缺少外部 `名称T.mdl` 时，允许白模预览，初始模式改为 `untextured`，报告缺失路径并禁用依赖该文件的纹理和皮肤功能。
 - 缺少 `名称01.mdl` 等序列组时，仅禁用对应序列，保留其原始索引。默认选择首个可用序列；没有可用序列时显示静止姿态。
 - 请求因缺少伴随文件而不可用的序列、皮肤或贴图模式时，返回 `missing_dependency`。部分预览的警告随 `state` 和相关图片返回，明确指出实际显示效果和受影响的功能。
 
-`state` 和 `inspect model` 应能查到输入路径、实际来源、有效内容目录、后端及缺失依赖。绘制设备不可用时返回 `backend_unavailable`。
+`state` 和 `inspect model` 应能查到输入路径、实际来源、有效内容目录、后端、渲染基准及缺失依赖。绘制设备不可用时返回 `backend_unavailable`。
 
 ## 4. 会话、版本与并发
 
@@ -153,6 +165,7 @@ pwmv step -s $s --frames 3 --if-revision $before.revision --json
   "revision": 1,
   "engine": "source",
   "backend": "source-managed",
+  "baseline": "sdk2013mp",
   "commands": ["state", "capabilities", "inspect", "set", "step", "reset", "shot", "sheet", "close"],
   "inspect": {
     "sections": ["model", "sequences", "events", "skins", "bodygroups", "bones", "attachments", "hitboxes", "materials", "lods"]
@@ -194,7 +207,7 @@ pwmv step -s $s --frames 3 --if-revision $before.revision --json
 | 当前模型没有该类数据 | `code: unsupported_feature`，`reason: model_missing` |
 | 请求的功能因缺少依赖而不可用 | `code: missing_dependency`，附依赖路径 |
 | 功能可用，但输入值越界 | 参数错误，附 `field` 和有效范围 |
-| 找不到根模型或根模型格式无效 | 分别返回 `model_not_found`、`invalid_model` |
+| 找不到根模型、根模型格式无效或版本不受支持 | 分别返回 `model_not_found`、`invalid_model`、`unsupported_mdl_version` |
 
 `model_missing` 只描述已加载模型缺少某种能力。例如模型没有 Flex，不代表整个后端不支持 Flex。因缺少依赖而不可用的条目应保留在相应查询结果中，说明原因和路径。
 
@@ -205,7 +218,7 @@ pwmv step -s $s --frames 3 --if-revision $before.revision --json
 | `skins`、`bodygroups` | 皮肤族映射、身体组及可选子模型 |
 | `controllers`、`poses`、`flexes` | 控制器、混合轴、姿态参数、面部控制及有效范围 |
 | `bones`、`attachments`、`hitboxes` | 层级、当前姿态变换、挂点、命中框及所属集合 |
-| `materials`、`textures` | 材质名、Shader、实际绘制方式、回退原因、纹理尺寸、标志和缺失资源 |
+| `materials`、`textures` | 材质名、Shader、实际绘制方式、未实现的参数、回退原因、纹理尺寸、标志和缺失资源 |
 | `lods`、`physics` | LOD、切换阈值、碰撞分块、约束 |
 
 `--filter` 按名称进行不区分大小写的子串过滤。没有名称的条目不参与匹配；没有名称字段的分区不接受 `--filter`，例如 `model`。列表保留模型原始索引和可用性，不因筛选或排序重新编号。
@@ -333,6 +346,7 @@ pwmv sheet -s $s --skins '0,1,2' -o '.\skins.png'
   "profile": "demo-source",
   "engine": "source",
   "backend": "source-managed",
+  "baseline": "sdk2013mp",
   "model": "game:models/demo/guard.mdl",
   "image": {
     "path": "C:\\Temp\\pwmv\\mv_7k4p9c\\000001.png",
@@ -362,6 +376,25 @@ pwmv sheet -s $s --skins '0,1,2' -o '.\skins.png'
 }
 ```
 
+`warnings` 的每一项含 `code` 和 `message`，并按需附 `count`（受影响的条目数）和 `path`。同一原因合并为一项，逐项详情用 `inspect` 查询。
+
+```json
+{
+  "code": "material_fallback",
+  "message": "2 materials use an unsupported shader.",
+  "count": 2
+}
+```
+
+| 警告码 | 含义 |
+|---|---|
+| `unverified_format` | 模型版本没有对应的官方基准 |
+| `material_incomplete` | 标准材质含尚未实现的参数或代理 |
+| `material_fallback` | 材质按基础贴图或中性灰绘制 |
+| `pose_incomplete` | 当前序列用到尚未实现的姿态功能 |
+| `missing_dependency` | 缺少伴随文件，部分功能不可用 |
+| `missing_mount` | 内容目录或资源包未能挂载 |
+
 失败对象保留可确定的会话和当前版本，提供稳定的机器可读错误码：
 
 ```json
@@ -384,11 +417,11 @@ pwmv sheet -s $s --skins '0,1,2' -o '.\skins.png'
 | 退出码 | 条件及典型错误码 |
 |---|---|
 | `0` | 成功，可附带已说明的部分预览警告 |
-| `1` | `model_not_found`、`invalid_model`、`backend_unavailable`、`missing_dependency`、`unsupported_feature`、`revision_conflict`、`session_not_found`、`session_lost`、`render_failed`、`output_failed` |
-| `2` | 参数错误、`profile_required`、`game_dir_required`、`invalid_model_path`、`frame_out_of_range` |
+| `1` | `model_not_found`、`invalid_model`、`unsupported_mdl_version`、`backend_unavailable`、`missing_dependency`、`unsupported_feature`、`revision_conflict`、`session_not_found`、`session_lost`、`render_failed`、`output_failed` |
+| `2` | 参数错误、`profile_required`、`profile_mismatch`、`game_dir_required`、`invalid_model_path`、`frame_out_of_range` |
 | `130` | 本次请求已确认取消，`cancelled` |
 
-退出码沿用[资产命令](../../Assets/AssetCommand.cs#L106-L141)的基本分类。运行时错误应指出失败阶段；缺少资源时给出路径，版本冲突时给出预期值和实际值。
+退出码沿用[资产命令](../../Assets/AssetCommand.cs#L134-L169)的基本分类。运行时错误应指出失败阶段；缺少资源时给出路径，版本冲突时给出预期值和实际值。
 
 ## 9. 传统查看器能力覆盖
 
@@ -402,13 +435,14 @@ pwmv sheet -s $s --skins '0,1,2' -o '.\skins.png'
 | 平面、平滑、剔除、手动调节透明度、地面、灯光及阴影 | 扩展 | 扩展，依材质支持 |
 | 皮肤、身体组、子模型、模型统计 | 首版 | 首版 |
 | 序列、帧定位、事件列表 | 首版 | 首版 |
-| 控制器、动作混合、活动信息 | 扩展，含双轴及特殊混合 | 扩展，含姿态参数、叠层 |
+| 默认参数下的完整姿态 | 首版，含多路混合 | 首版，含混合、自动叠层、程序骨骼和 IK |
+| 调节控制器和混合参数、活动信息 | 扩展，含双轴及特殊混合 | 扩展，含姿态参数 |
 | 骨骼、挂点、命中框 | 首版 | 首版，含命中框组查询 |
 | 法线、包围盒、轴线及选中高亮 | 扩展，含眼位、裁剪盒 | 扩展，含切线、骨权重、照明原点 |
 | 纹理、UV、材质检查 | 扩展，含调色板和上下色 | 首版提供材质与回退诊断，纹理和 UV 详查为扩展 |
-| 遮罩、加色、Chrome | 首版基础效果 | 首版常用遮罩、透明和加色，反射等高级效果可省略 |
+| 标准材质效果 | 首版，含遮罩、加色和 Chrome，对齐 `hl25` | 首版，含透明、法线、反射、自发光、Phong、眼睛和牙齿，对齐所选 SDK 2013 基准 |
 | LOD | — | 首版指定，自动选择扩展 |
-| Flex、头眼控制、IK、物理及约束 | — | 扩展 |
+| Flex、头眼控制、物理及约束 | — | 扩展 |
 | 单图、视角拼图、逐帧拼图、皮肤拼图 | 首版 | 首版 |
 
-功能基准见 [HLAM 手册](https://github.com/SamVanheer/HalfLifeAssetManager/blob/4df74a58a50438b8f4b974e04ab9f24fdfcbb811/docs/manual/HalfLifeAssetManagerManual.md#L646-L903)、[Source SDK 2006 HLMV 控制面板](https://github.com/Source-SDK-Archives/source-sdk-2006-ep1/blob/e0b3d19b206ccf3764d851d63963471b30bb5451/utils/hlmv/controlpanel.cpp#L1224-L1662)和[查看器菜单](https://github.com/Source-SDK-Archives/source-sdk-2006-ep1/blob/e0b3d19b206ccf3764d851d63963471b30bb5451/utils/hlmv/mdlviewer.cpp#L226-L275)。首版先打通打开、查询、修改、出图、比较和关闭的完整工作流。GoldSrc 从 v10 开始。Source 以常用文件格式、通用材质和默认回退为首版范围，按实际通过验收的资源类型和功能公布支持范围。
+功能基准见 [HLAM 手册](https://github.com/SamVanheer/HalfLifeAssetManager/blob/4df74a58a50438b8f4b974e04ab9f24fdfcbb811/docs/manual/HalfLifeAssetManagerManual.md#L646-L903)、[Source SDK 2006 HLMV 控制面板](https://github.com/Source-SDK-Archives/source-sdk-2006-ep1/blob/e0b3d19b206ccf3764d851d63963471b30bb5451/utils/hlmv/controlpanel.cpp#L1224-L1662)和[查看器菜单](https://github.com/Source-SDK-Archives/source-sdk-2006-ep1/blob/e0b3d19b206ccf3764d851d63963471b30bb5451/utils/hlmv/mdlviewer.cpp#L226-L275)。首版先打通打开、查询、修改、出图、比较和关闭的完整工作流，再按[里程碑](pwmv-implementation-design.md#63-里程碑)逐项完成渲染对齐，并公布已通过验收的模型版本和材质效果。

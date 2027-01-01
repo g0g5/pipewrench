@@ -1,4 +1,4 @@
-// Temporary SDK 2013 SP x86 experiment. Delete with this directory after integration.
+// Renders pwmv reference images through the official SDK 2013 SP x86 runtime. Local use only.
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>

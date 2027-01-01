@@ -1,4 +1,4 @@
-# Temporary SP x86 probe. Run in PowerShell 7 from an interactive Windows session.
+# Builds and runs the SP x86 reference host. Run in PowerShell 7 from an interactive Windows session.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$SdkSrc,
