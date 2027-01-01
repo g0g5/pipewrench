@@ -1,6 +1,6 @@
 # Source 模型查看器宿主实验（临时归档）
 
-**正式实现接管这些用例后，删除整个 `experiments/pwmv-source-host/` 目录，并清理调研文档中的归档链接。** 这是本地复现实验，独立于 Pipewrench 的构建、测试与发布。实测环境、结果和限制见[宿主实测记录](../../docs/design/pwmv-implementation-research.md#37-source-宿主实测)。
+这是早期 C++ 宿主路线的本地实验，独立于 Pipewrench 和 PWMV 的构建、测试与发布。[当前实现计划](../../docs/design/pwmv-implementation-research.md)采用自研 C# 后端。保留[原生宿主调研和实测记录](native-research.md#37-source-宿主实测)供对照模型、动画和材质表现。正式测试接管这些用例后，删除整个 `experiments/pwmv-source-host/` 目录并清理调研文档中的归档链接。
 
 ## 复现
 

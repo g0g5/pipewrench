@@ -83,24 +83,29 @@ pwmv close -s <id>
 | 输入 | 解析方式 |
 |---|---|
 | `.\models\a.mdl` 或绝对路径 | 本地文件；相对路径以本次调用的工作目录为准 |
-| `game:models/a.mdl` | 游戏虚拟路径；必须提供 Profile，按该游戏的资源搜索顺序解析 |
+| `game:models/a.mdl` | 游戏虚拟路径；必须提供 Profile，按后端支持的内容搜索顺序解析 |
 
 Profile 使用 [Pipewrench 游戏环境](game-tool-management.md)中的有效 `engine` 和 `installDir`。内容目录优先取 `--game-dir`，其次取匹配模板的 `Mod`；手动 Profile 无法确定时返回 `game_dir_required`。打开时固定本次环境，后续配置修改不影响存活会话。
 
 ### Source
 
-必须指定 Profile，使用对应游戏安装提供的 DLL、材质系统和着色器。`--game-dir` 指向包含 `gameinfo.txt` 的内容目录，不用于选择另一套渲染运行时。
+必须指定 Profile，用有效 `installDir` 定位内容。`--game-dir` 指向包含 `gameinfo.txt` 的目录。自研 C# 后端 `source-managed` 读取松散文件和 VPK，通过公共 D3D11 绘制。游戏程序的位数不参与后端选择，预览不加载游戏 DLL 或执行模组着色器。
 
-[宿主实测](pwmv-implementation-research.md#37-source-宿主实测)已覆盖 `sdk2013sp` 和 `hl2` 的 x86 运行时及游戏内模型。以下命令描述目标交互，分支支持仍以完整会话验收为准。
+首批用 `sdk2013sp` 的 `hl2` 内容验收。可用性取决于实际资源路径、文件格式和模型数据，详见[实现调研](pwmv-implementation-research.md#3-source-自研渲染后端)。
 
 ```powershell
 pwmv open -p demo-source -i 'game:models/demo/guard.mdl'
 pwmv open -p demo-source -i 'D:\work\my-mod\models\demo\guard.mdl'
 ```
 
-第一条命令使用游戏原有挂载。第二条命令将 `D:\work\my-mod` 识别为本地内容根，把 `models/demo/guard.mdl` 交给游戏模型缓存；该内容根在本会话的 `GAME` 搜索路径中优先，允许配套的 `materials` 和模型伴随文件覆盖游戏内容，不加入 DLL 搜索路径。
+第一条命令按 `gameinfo.txt` 中支持的 `SearchPaths` 顺序查找资源，不能解析的挂载形式通过警告说明。第二条命令将 `D:\work\my-mod` 识别为本地内容根，优先从该目录查找 `models/demo/guard.mdl`、模型伴随文件及配套的 `materials`，再查找游戏内容。
 
 本地输入须能从目录结构唯一确定 `models/…` 虚拟路径。无法确定时返回 `invalid_model_path`，提示将文件置于 `<内容根>\models\…`；不猜测材质目录，不把文件复制进游戏。若实际解析到其他同名模型，加载失败并报告冲突。
+
+**默认回退按材质生效。** `textured` 模式下，常用材质按支持的参数绘制，省略未实现的效果。自定义 Shader 有可读基础贴图时，使用该贴图和默认光照，按不透明材质绘制。材质缺失、损坏或基础贴图不可用时，使用有光照的不透明中性灰。其他网格保持原效果。即使全部材质回退，几何有效时仍可打开、检查动作和出图。
+
+- `capabilities` 说明通用材质能力及限制。同名 Shader 在模组中的表现可能不同。发生回退时，`state` 和图片结果的 `warnings` 汇总受影响的材质数量和原因，`inspect materials` 可查原 Shader、实际绘制方式和可确定的缺失路径。回退自动生效，`settings.mode` 保持 `textured`。
+- 包含模型或外部动画不可用时，保留可独立采样的动作，报告受影响的序列。无可用动作时使用绑定姿态。缺少必需的几何伴随文件返回 `missing_dependency`，根模型损坏、几何不匹配或索引越界返回 `invalid_model`。
 
 ### GoldSrc
 
@@ -111,7 +116,7 @@ pwmv open -p demo-source -i 'D:\work\my-mod\models\demo\guard.mdl'
 - 缺少 `名称01.mdl` 等序列组时，仅禁用对应序列，保留其原始索引。默认选择首个可用序列；没有可用序列时显示静止姿态。
 - 请求因缺少伴随文件而不可用的序列、皮肤或贴图模式时，返回 `missing_dependency`。部分预览的警告随 `state` 和相关图片返回，明确指出实际显示效果和受影响的功能。
 
-`state` 和 `inspect model` 应能查到输入路径、实际来源、有效内容目录、后端及缺失依赖。Source 初始化失败或原生管线不可用时直接报错，不切换到近似渲染器。
+`state` 和 `inspect model` 应能查到输入路径、实际来源、有效内容目录、后端及缺失依赖。绘制设备不可用时返回 `backend_unavailable`。
 
 ## 4. 会话、版本与并发
 
@@ -134,7 +139,7 @@ $before = pwmv state -s $s --json | ConvertFrom-Json
 pwmv step -s $s --frames 3 --if-revision $before.revision --json
 ```
 
-空闲超时默认 900 秒，`--idle-timeout 0` 仅显式关闭。操作执行期间不回收；成功操作会话后重新计时，`list` 不续期。宿主异常退出时，发现失效登记的请求返回 `session_lost`，清理登记；此后访问该 ID 返回 `session_not_found`。不自动重载模型或恢复未经确认的状态。
+空闲超时默认 900 秒，`--idle-timeout 0` 仅显式关闭。操作执行期间不回收；成功操作会话后重新计时，`list` 不续期。会话控制进程异常退出时，发现失效登记的请求返回 `session_lost`，清理登记；此后访问该 ID 返回 `session_not_found`。不自动重载模型或恢复未经确认的状态。
 
 ## 5. 查询模型和后端能力
 
@@ -147,7 +152,7 @@ pwmv step -s $s --frames 3 --if-revision $before.revision --json
   "session": "mv_7k4p9c",
   "revision": 1,
   "engine": "source",
-  "backend": "source-game",
+  "backend": "source-managed",
   "commands": ["state", "capabilities", "inspect", "set", "step", "reset", "shot", "sheet", "close"],
   "inspect": {
     "sections": ["model", "sequences", "events", "skins", "bodygroups", "bones", "attachments", "hitboxes", "materials", "lods"]
@@ -187,7 +192,7 @@ pwmv step -s $s --frames 3 --if-revision $before.revision --json
 |---|---|
 | 后端未实现该功能 | `code: unsupported_feature`，`reason: backend_unsupported` |
 | 当前模型没有该类数据 | `code: unsupported_feature`，`reason: model_missing` |
-| 功能依赖的文件缺失 | `code: missing_dependency`，附依赖路径 |
+| 请求的功能因缺少依赖而不可用 | `code: missing_dependency`，附依赖路径 |
 | 功能可用，但输入值越界 | 参数错误，附 `field` 和有效范围 |
 | 找不到根模型或根模型格式无效 | 分别返回 `model_not_found`、`invalid_model` |
 
@@ -200,7 +205,7 @@ pwmv step -s $s --frames 3 --if-revision $before.revision --json
 | `skins`、`bodygroups` | 皮肤族映射、身体组及可选子模型 |
 | `controllers`、`poses`、`flexes` | 控制器、混合轴、姿态参数、面部控制及有效范围 |
 | `bones`、`attachments`、`hitboxes` | 层级、当前姿态变换、挂点、命中框及所属集合 |
-| `materials`、`textures` | 材质名、Shader、纹理尺寸、标志、缺失资源 |
+| `materials`、`textures` | 材质名、Shader、实际绘制方式、回退原因、纹理尺寸、标志和缺失资源 |
 | `lods`、`physics` | LOD、切换阈值、碰撞分块、约束 |
 
 `--filter` 按名称进行不区分大小写的子串过滤。没有名称的条目不参与匹配；没有名称字段的分区不接受 `--filter`，例如 `model`。列表保留模型原始索引和可用性，不因筛选或排序重新编号。
@@ -271,11 +276,11 @@ eye = target + distance ×
 会话默认暂停。两次命令之间经过的真实时间不改变动画位置。
 
 - `inspect sequences` 返回 `frameCount`、`maxFrame`、`fps`、`duration`（秒）和 `looping`。帧范围为 `0..maxFrame`。单帧静态序列统一报告 `frameCount=1`、`maxFrame=0`，只接受第 0 帧。
-- 没有可用序列的静止姿态不占用帧号。此时执行 `step`、`set --frame` 或 `sheet --frames`，若因序列组缺失而不可用则返回 `missing_dependency`，若模型本身没有序列则返回 `unsupported_feature` 和 `reason: model_missing`。
+- 没有可用序列的静止姿态不占用帧号。此时执行 `step`、`set --frame` 或 `sheet --frames`，因缺少动画依赖而不可用时返回 `missing_dependency`，模型本身没有序列时返回 `unsupported_feature` 和 `reason: model_missing`，后端无法采样时返回 `unsupported_feature` 和 `reason: backend_unsupported`。
 - `--frame` 接受有限小数，表示相邻帧间插值。切换序列默认回到第 0 帧，同次指定帧时直接定位。
 - `step --frames` 接受整数，默认 `1`，支持负数。绝对定位越界时报错；相对步进停在端点并报告 `clamped`，即使循环动作也不自动回绕。
-- 改变姿态参数后重新计算有效帧范围；原帧失效则要求同时指定有效帧。Source 的周期和时长按分支 SDK 计算，不能一律用 `frameCount / fps` 推算。
-- 截图和拼图不推进时间。自动叠层、IK、动态骨骼及材质代理若无法固定采样时间，能力与结果须说明限制。
+- 改变姿态参数后重新计算有效帧范围；原帧失效则要求同时指定有效帧。Source 的周期和时长由后端根据动画数据和有效混合权重计算，不能一律用 `frameCount / fps` 推算。
+- 截图和拼图不推进时间。尚未实现或无法固定采样时间的自动叠层、IK、动态骨骼及材质代理等效果由 `capabilities` 说明，预览保留可确定的基础姿态和材质。
 
 ### 6.3 调试叠加层
 
@@ -327,7 +332,7 @@ pwmv sheet -s $s --skins '0,1,2' -o '.\skins.png'
   "revision": 1,
   "profile": "demo-source",
   "engine": "source",
-  "backend": "source-game",
+  "backend": "source-managed",
   "model": "game:models/demo/guard.mdl",
   "image": {
     "path": "C:\\Temp\\pwmv\\mv_7k4p9c\\000001.png",
@@ -394,16 +399,16 @@ pwmv sheet -s $s --skins '0,1,2' -o '.\skins.png'
 | 居中、旋转、缩放、平移、标准方向、FOV | 首版 | 首版 |
 | 正交、第一人称武器视图、准星、安全框 | 扩展，含镜像 | 扩展，按分支验证 |
 | 贴图、线框、线框叠加、纯色背景 | 首版 | 首版 |
-| 平面、平滑、剔除、透明度、地面、灯光及阴影 | 扩展 | 扩展，依材质支持 |
+| 平面、平滑、剔除、手动调节透明度、地面、灯光及阴影 | 扩展 | 扩展，依材质支持 |
 | 皮肤、身体组、子模型、模型统计 | 首版 | 首版 |
 | 序列、帧定位、事件列表 | 首版 | 首版 |
 | 控制器、动作混合、活动信息 | 扩展，含双轴及特殊混合 | 扩展，含姿态参数、叠层 |
 | 骨骼、挂点、命中框 | 首版 | 首版，含命中框组查询 |
 | 法线、包围盒、轴线及选中高亮 | 扩展，含眼位、裁剪盒 | 扩展，含切线、骨权重、照明原点 |
-| 纹理、UV、材质检查 | 扩展，含调色板和上下色 | 扩展，含材质名及 Shader |
-| 遮罩、加色、Chrome | 首版基础效果 | 由对应游戏材质管线处理 |
+| 纹理、UV、材质检查 | 扩展，含调色板和上下色 | 首版提供材质与回退诊断，纹理和 UV 详查为扩展 |
+| 遮罩、加色、Chrome | 首版基础效果 | 首版常用遮罩、透明和加色，反射等高级效果可省略 |
 | LOD | — | 首版指定，自动选择扩展 |
 | Flex、头眼控制、IK、物理及约束 | — | 扩展 |
 | 单图、视角拼图、逐帧拼图、皮肤拼图 | 首版 | 首版 |
 
-功能基准见 [HLAM 手册](https://github.com/SamVanheer/HalfLifeAssetManager/blob/4df74a58a50438b8f4b974e04ab9f24fdfcbb811/docs/manual/HalfLifeAssetManagerManual.md#L646-L903)、[Source SDK 2006 HLMV 控制面板](https://github.com/Source-SDK-Archives/source-sdk-2006-ep1/blob/e0b3d19b206ccf3764d851d63963471b30bb5451/utils/hlmv/controlpanel.cpp#L1224-L1662)和[查看器菜单](https://github.com/Source-SDK-Archives/source-sdk-2006-ep1/blob/e0b3d19b206ccf3764d851d63963471b30bb5451/utils/hlmv/mdlviewer.cpp#L226-L275)。首版先打通打开、查询、修改、出图、比较和关闭的完整工作流。GoldSrc 从 v10 开始；Source 以一个通过完整工作流验收的游戏分支为起点。单次原生绘制成功只证明技术路线可行，各分支支持的挂载形式、后台运行条件和动态效果须分别核实并公布。
+功能基准见 [HLAM 手册](https://github.com/SamVanheer/HalfLifeAssetManager/blob/4df74a58a50438b8f4b974e04ab9f24fdfcbb811/docs/manual/HalfLifeAssetManagerManual.md#L646-L903)、[Source SDK 2006 HLMV 控制面板](https://github.com/Source-SDK-Archives/source-sdk-2006-ep1/blob/e0b3d19b206ccf3764d851d63963471b30bb5451/utils/hlmv/controlpanel.cpp#L1224-L1662)和[查看器菜单](https://github.com/Source-SDK-Archives/source-sdk-2006-ep1/blob/e0b3d19b206ccf3764d851d63963471b30bb5451/utils/hlmv/mdlviewer.cpp#L226-L275)。首版先打通打开、查询、修改、出图、比较和关闭的完整工作流。GoldSrc 从 v10 开始。Source 以常用文件格式、通用材质和默认回退为首版范围，按实际通过验收的资源类型和功能公布支持范围。
