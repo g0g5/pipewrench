@@ -37,6 +37,30 @@ dotnet publish -c Release -r win-x64 --self-contained false -o .\artifacts\publi
 
 Copy the entire `artifacts\publish\` directory to the target PC and add that directory to its `PATH`.
 
+## Preview models with pwmv
+
+[pwmv](pwmv/README.md) is a separate command-line viewer for Windows x64. It renders PNGs with Direct3D 11 and keeps a model open between commands. Shaders are embedded. Rendering needs no Source SDK or game DLLs.
+
+Build both distributions with PowerShell 7 and the .NET 11 SDK. Use a new output directory each time. For an offline build with a populated local NuGet cache, append `-RestoreSource "$HOME\.nuget\packages"` to the publish command.
+
+```powershell
+pwsh -NoProfile -File .\pwmv\Publish.ps1 -OutputDirectory .\artifacts\viewer
+dotnet tool install pwmv --tool-path .\artifacts\tools-local --source .\artifacts\viewer --version 1.0.0
+.\artifacts\tools-local\pwmv.exe --help
+```
+
+The tool installs from `pwmv.1.0.0.nupkg`. To run without .NET installed, copy the entire `pwmv-win-x64` directory or extract `pwmv-win-x64.zip` and run `pwmv.exe`. The `build` directory contains intermediate files.
+
+Use a local GoldSrc v10 model directly. For Source v44–49, supply a Pipewrench profile and keep models under `models/` with their companions. See the [PowerShell walkthrough](pwmv/README.md) for a complete session and the [CLI reference](docs/design/pwmv-cli-design.md) (Chinese) for camera, animation and contact sheet commands.
+
+**v49 is preview only.** `state` and image results include `unverified_format`. Other versions outside v10 and v44–49 return `unsupported_mdl_version` for a complete IDST header. This limit applies only to `pwmv`.
+
+### Viewer compatibility checks
+
+On Windows x64, the viewer opened 55 local models spanning all seven supported MDL versions, including samples from Half-Life, Half-Life 2 and its episodes, Garry's Mod and Entropy : Zero 2. Each session returned model details, wrote PNGs, reset and closed. For 53 models the first image showed foreground pixels. The single-sided stained glass window was visible from the back (`--view back`), and the additive `blackout` mesh was visible in wireframe (`--mode wireframe`). Three GoldSrc samples showed a one-level difference in some color channels after reset.
+
+These checks used isolated content directories. Some materials fell back or reported incomplete shading, and one model reported an incomplete pose. Check the warnings before comparing images. Visual parity with official viewers is unconfirmed for these samples. See the [rendering targets and comparison method](docs/design/pwmv-implementation-design.md) (Chinese).
+
 ## Command help
 
 Use `-h` or `--help` to see the available commands, or add either flag after a command or action to see its arguments and options.
@@ -72,7 +96,7 @@ Rerun the same command after upgrading Pipewrench to replace `SKILL.md` with the
 | Other archives | FPX (Tactical Intervention), GMA (Garry's Mod), and APK (Fairy Tale Busters only). |
 | Model decompilation | Verified examples include GoldSrc MDL 10 with embedded or external textures, animation-only MDL 48, and MDL 49 meshes with multiple levels of detail. |
 
-Pipewrench also recognizes MDL versions 6, 27–32, 35–37, 44–47, 52–56, 58–59, and 2531, but complete decompilation is unverified for these versions.
+`pipewrench decompile` also recognizes MDL versions 6, 27–32, 35–37, 44–47, 52–56, 58–59, and 2531, but complete decompilation is unverified for these versions.
 
 ## Launch tools for a game
 
@@ -130,4 +154,4 @@ See [Unpacking and decompilation](docs/design/asset-unpacking-and-model-decompil
 
 ## License
 
-Pipewrench is based on [Crowbar 0.74](https://github.com/ZeqMacaw/Crowbar/tree/0d46f3b6a694b74453db407c72c12a9685d8eb1d) by ZeqMacaw and is licensed under [CC BY-SA 3.0 Unported](LICENSE.txt). Third-party licenses are in [LICENSE.txt](LICENSE.txt) and [LZHAM-LICENSE.txt](Native/LZHAM-LICENSE.txt).
+Pipewrench is based on [Crowbar 0.74](https://github.com/ZeqMacaw/Crowbar/tree/0d46f3b6a694b74453db407c72c12a9685d8eb1d) by ZeqMacaw and is licensed under [CC BY-SA 3.0 Unported](LICENSE.txt). Third-party licenses are in [LICENSE.txt](LICENSE.txt) and [LZHAM-LICENSE.txt](Native/LZHAM-LICENSE.txt). See [rendering notices](pwmv/Pwmv.Core/Rendering/THIRD-PARTY-NOTICES.txt) for Vortice and SharpGen. The self-contained viewer includes the .NET runtime license and third-party notices.

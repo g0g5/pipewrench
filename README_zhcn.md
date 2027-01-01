@@ -37,6 +37,30 @@ dotnet publish -c Release -r win-x64 --self-contained false -o .\artifacts\publi
 
 将整个 `artifacts\publish\` 目录复制到目标机器，并将该目录加入 `PATH`。
 
+## 用 pwmv 预览模型
+
+[pwmv](pwmv/README.md) 是 Windows x64 上的独立命令行查看器。它用 Direct3D 11 离屏绘制 PNG，在多次调用间保留模型和视图状态。着色器已内嵌，运行时无需 Source SDK 或游戏 DLL。
+
+在仓库根目录用 PowerShell 7 和 .NET 11 SDK 构建两种发行包。每次指定新的输出目录。本机 NuGet 缓存包含所需依赖时，可在发布命令末尾加上 `-RestoreSource "$HOME\.nuget\packages"` 离线构建。
+
+```powershell
+pwsh -NoProfile -File .\pwmv\Publish.ps1 -OutputDirectory .\artifacts\viewer
+dotnet tool install pwmv --tool-path .\artifacts\tools-local --source .\artifacts\viewer --version 1.0.0
+.\artifacts\tools-local\pwmv.exe --help
+```
+
+以上命令从 `pwmv.1.0.0.nupkg` 安装本地工具。目标机器未安装 .NET 时，复制整个 `pwmv-win-x64` 目录，或解压 `pwmv-win-x64.zip` 后运行 `pwmv.exe`。`build` 目录只用于构建。
+
+本地 GoldSrc v10 模型可以直接打开。Source v44–49 需要 Pipewrench 游戏配置，模型和配套文件应放在 `models/` 下。打开、查状态、调整相机、逐帧对比和关闭会话的示例见[命令行交互设计](docs/design/pwmv-cli-design.md)。
+
+**v49 仅供预览。** `state` 和每次出图的结果都带有 `unverified_format` 警告。对于具有完整 IDST 头的模型，v10 和 v44–49 以外的版本统一返回 `unsupported_mdl_version`。该限制仅适用于 `pwmv`。
+
+### 查看器兼容性实测
+
+在 Windows x64 上实测了覆盖首版全部七个版本的 55 个本地模型，来源包括《半衰期》《半衰期 2》及其章节、Garry's Mod 和 Entropy : Zero 2。全部完成打开、查询、出图、重置和关闭。53 个模型首帧可见。单面彩窗切换到背面（`--view back`）后可见，使用加色材质的 `blackout` 切换到线框（`--mode wireframe`）后可见。3 个 GoldSrc 样本重置后，少量像素与首帧的单通道差值为 1。
+
+本次使用隔离的内容目录。部分材质会回退或报告效果不完整，另有一个模型报告姿态不完整。比较图片前请检查警告。这组样本与官方查看器的画面一致性尚未确认，详见[渲染基准和对比方法](docs/design/pwmv-implementation-design.md)。
+
 ## 查看命令帮助
 
 用 `-h` 或 `--help` 查看命令总览。将任一选项放在命令或具体操作之后，即可查看相应的参数和选项。
@@ -72,7 +96,7 @@ pipewrench install-skill --global --agent codex  # ~\.codex\skills\pipewrench\SK
 | 其他资源包解包 | FPX（Tactical Intervention）、GMA（Garry's Mod）、APK（仅限 Fairy Tale Busters）。 |
 | 模型反编译 | 已验证的样例包括带内嵌或外置纹理的 GoldSrc MDL 10、仅含动画的 MDL 48，以及带多级细节网格的 MDL 49。 |
 
-Pipewrench 还可识别 MDL 6、27–32、35–37、44–47、52–56、58–59 和 2531，但尚未验证这些版本的完整反编译结果。
+`pipewrench decompile` 还可识别 MDL 6、27–32、35–37、44–47、52–56、58–59 和 2531，但尚未验证这些版本的完整反编译结果。
 
 ## 按游戏启动开发工具
 
@@ -130,4 +154,4 @@ pipewrench decompile -i '.\assets\models' -o '.\source'
 
 ## 许可
 
-Pipewrench 基于 ZeqMacaw 的 [Crowbar 0.74](https://github.com/ZeqMacaw/Crowbar/tree/0d46f3b6a694b74453db407c72c12a9685d8eb1d) 移植，采用 [CC BY-SA 3.0 Unported](LICENSE.txt) 许可。第三方组件许可见 [LICENSE.txt](LICENSE.txt) 和 [LZHAM-LICENSE.txt](Native/LZHAM-LICENSE.txt)。
+Pipewrench 基于 ZeqMacaw 的 [Crowbar 0.74](https://github.com/ZeqMacaw/Crowbar/tree/0d46f3b6a694b74453db407c72c12a9685d8eb1d) 移植，采用 [CC BY-SA 3.0 Unported](LICENSE.txt) 许可。第三方组件许可见 [LICENSE.txt](LICENSE.txt) 和 [LZHAM-LICENSE.txt](Native/LZHAM-LICENSE.txt)。Vortice 和 SharpGen 的许可见[渲染组件声明](pwmv/Pwmv.Core/Rendering/THIRD-PARTY-NOTICES.txt)。自包含查看器另附 .NET 运行时许可和第三方声明。
