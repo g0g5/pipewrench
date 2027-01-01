@@ -87,17 +87,17 @@ pwmv close -s <id>
 
 Profile 使用 [Pipewrench 游戏环境](game-tool-management.md)中的有效 `engine` 和 `installDir`。内容目录优先取 `--game-dir`，其次取匹配模板的 `Mod`；手动 Profile 无法确定时返回 `game_dir_required`。打开时固定本次环境，后续配置修改不影响存活会话。
 
-支持的资源包格式与 `upack` 一致，模型版本与 `decompile` 一致。后端由 MDL 版本决定，渲染基准由后端和 Profile 决定，并在 `baseline` 字段中返回：
+资源包格式与 `upack` 一致。`pwmv` 首版只接受 GoldSrc MDL v10 和 Source MDL v44–49。根模型的 `IDST` 签名和版本字段完整时，其他版本统一返回 `unsupported_mdl_version`（退出码 1），不发布会话或图片。签名错误或版本字段不完整时返回 `invalid_model`。
 
-| `baseline` | 对齐对象 | 选用条件 |
+后端由 MDL 版本决定。模型与 Profile 的引擎不一致时返回 `profile_mismatch`。`baseline` 标明本次绘制选用的规则，Source 按 Profile 的 `template` 选择。
+
+| `baseline` | 参考运行时 | 选用条件 |
 |---|---|---|
-| `hl25` | Half-Life 25 周年版 | GoldSrc 模型 |
-| `sdk2013sp` | Source SDK 2013 单人版 x86 | Profile 使用 `sdk2013sp` 模板 |
-| `sdk2013mp` | Source SDK 2013 多人版 x64 | 其余 Source Profile |
+| `hl25` | Half-Life 25 周年版 | GoldSrc v10 |
+| `sdk2013sp` | Source SDK Base 2013 Singleplayer x86，`upcoming` | Source v44–49，模板为 `sdk2013sp` |
+| `sdk2013mp` | Source SDK Base 2013 Multiplayer x64，`public` | 其余 Source Profile，包括 `hl2`、`gmod`、`ez2` 模板和无模板的手动 Profile |
 
-模型与 Profile 的引擎不一致时，返回 `profile_mismatch`。
-
-没有对应官方基准的模型版本仍可预览，按所选基准的规则绘制，并返回 `unverified_format` 警告。各版本的承诺见[支持范围](pwmv-implementation-design.md#12-支持范围)。
+**v49 仅供预览。** 无论选用哪个 Source 基准，v49 的 `state` 和每次成功出图的结果都含一条 `unverified_format` 警告，拼图按整张汇总。v10 和 v44–48 的画面对齐目标见[支持范围](pwmv-implementation-design.md#12-支持范围)。
 
 ### Source
 
@@ -117,11 +117,12 @@ pwmv open -p demo-source -i 'D:\work\my-mod\models\demo\guard.mdl'
 **其他材质逐个回退。** 自定义 Shader 有可读基础贴图时，使用该贴图和默认光照，按不透明材质绘制。材质缺失、损坏或基础贴图不可用时，使用有光照的不透明中性灰。两种情况都返回 `material_fallback` 警告，其他网格保持原效果。即使全部材质回退，几何有效时仍可打开、检查动作和出图。
 
 - `state` 和图片结果的 `warnings` 按警告码汇总受影响的材质数量和原因。`inspect materials` 逐项列出原 Shader、实际绘制方式、未实现的参数和可确定的缺失路径。回退自动生效，`settings.mode` 保持 `textured`。
-- 包含模型或外部动画不可用时，保留可独立采样的动作，报告受影响的序列。无可用动作时使用绑定姿态。缺少必需的几何伴随文件返回 `missing_dependency`，根模型损坏、几何不匹配或索引越界返回 `invalid_model`。
+- 几何需要配套的 `.vvd` 和 VTX。v44–48 只用 `.dx90.vtx`，v49 优先用 `.dx90.vtx`，其他候选见[模型读取](pwmv-implementation-design.md#32-模型读取)。缺少必需的几何伴随文件返回 `missing_dependency`，根模型损坏、几何不匹配或索引越界返回 `invalid_model`。
+- 包含模型或外部动画不可用时，保留可独立采样的动作，报告受影响的序列。无可用动作时使用绑定姿态。
 
 ### GoldSrc
 
-后端 `goldsrc-managed` 支持 MDL v10 和 v6。本地文件可省略 Profile；`game:` 输入从内容目录开始，按 Mod 的继承关系查找。
+后端 `goldsrc-managed` 读取 MDL v10。本地文件可省略 Profile。`game:` 输入从内容目录开始，按 Mod 的继承关系查找。
 
 - 主模型缺失、结构损坏、输入实际为纹理文件或序列组时，打开失败。
 - 缺少外部 `名称T.mdl` 时，允许白模预览，初始模式改为 `untextured`，报告缺失路径并禁用依赖该文件的纹理和皮肤功能。
@@ -240,7 +241,7 @@ pwmv inspect materials -s $s --json
 | `--target x,y,z`、`--distance <n>` | 注视点及相机距离，使用模型单位 |
 | `--fov <degrees>`、`--projection <type>` | 水平视场角 60°，初始 `perspective`；后续支持 `ortho` |
 | `--sequence <id>`、`--frame <n>` | 有可用序列时选择首个可用序列的第 0 帧，否则显示静止姿态 |
-| `--skin <id>`、`--bodygroup <id>=<value>` | 有可用皮肤时选择皮肤 0，各身体组默认选择 0 |
+| `--skin <id>`、`--bodygroup <id>=<value>` | 有可用皮肤时选择皮肤 0，各身体组默认选择 0。GoldSrc 默认组合无网格时选用首个有网格的子模型 |
 | `--controller`、`--blend`、`--pose`、`--flex` | 均用 `<id>=<value>`，按模型定义的单位和默认值 |
 | `--lod <id>` | 支持时默认最高可用细节级别；后续支持 `auto` |
 | `--mode <name>` | 通常为 `textured`，GoldSrc 缺少外部纹理时为 `untextured`；另有 `wireframe`，后续扩展 `smooth`、`flat`、`weights`、`uv`、`texture` |
@@ -259,7 +260,7 @@ pwmv set -s $s --yaw '-35' --pitch 12 --roll 0 `
     pwmv set -s $s --from-json --json
 ```
 
-JSON 使用 camelCase，拒绝未知字段、重复键及无效值。参照现有 [Input.Json](../../Tools/Profiles.cs#L115-L136) 和 [ToolCommand.ReadInput](../../Tools/ToolCommand.cs#L140-L162)。
+JSON 使用 camelCase，拒绝未知字段、重复键及无效值。输入解析见 [Arguments.ReadChanges](../../pwmv/Pwmv.Cli/Arguments.cs)，字段校验见 [Settings.Merge](../../pwmv/Pwmv.Core/Commands/Settings.cs)。
 
 `state.settings` 只包含当前有效且可写回的设置。没有可用序列时省略 `sequence` 和 `frame`，没有可用皮肤时省略 `skin`；白模预览返回实际生效的 `mode: "untextured"`。环境、版本号、计算出的统计量和警告置于 `settings` 之外。不可用原因通过 `capabilities` 和 `warnings` 返回。
 
@@ -388,11 +389,12 @@ pwmv sheet -s $s --skins '0,1,2' -o '.\skins.png'
 
 | 警告码 | 含义 |
 |---|---|
-| `unverified_format` | 模型版本没有对应的官方基准 |
+| `unverified_format` | Source v49 根模型仅供预览，画面未经完整对齐验证 |
 | `material_incomplete` | 标准材质含尚未实现的参数或代理 |
 | `material_fallback` | 材质按基础贴图或中性灰绘制 |
 | `pose_incomplete` | 当前序列用到尚未实现的姿态功能 |
 | `missing_dependency` | 缺少伴随文件，部分功能不可用 |
+| `invalid_dependency` | 可选依赖损坏或不匹配，保留可用功能 |
 | `missing_mount` | 内容目录或资源包未能挂载 |
 
 失败对象保留可确定的会话和当前版本，提供稳定的机器可读错误码：
@@ -425,7 +427,7 @@ pwmv sheet -s $s --skins '0,1,2' -o '.\skins.png'
 
 ## 9. 传统查看器能力覆盖
 
-下表描述目标范围，首版是验收目标，不代表已通过兼容性验证。`—` 表示常规模型无对应语义。
+下表列出 GoldSrc v10 和 Source v44–48 的验收目标。实际可用功能以当前会话的 `capabilities` 为准。Source v49 按第 3 节的预览约定验收。`—` 表示常规模型无对应语义。
 
 | 预览能力 | GoldSrc | Source |
 |---|---|---|
