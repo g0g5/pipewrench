@@ -17,12 +17,20 @@ internal static class Lzham
     private static extern int Decompress(in Parameters parameters, [Out] byte[] output, ref nuint length,
         byte[] source, nuint size, out uint adler32);
 
-    public static void Decode(Stream source, PackageBlock block, Stream output)
+    public static void Decode(Stream source, PackageBlock block, Stream output, CancellationToken token)
     {
         var parameters = new Parameters { Size = (uint)Marshal.SizeOf<Parameters>(), DictionaryLog2 = 20, Flags = 1 };
         source.Position = block.Offset;
         byte[] compressed = new byte[block.Stored];
-        source.ReadExactly(compressed);
+        int offset = 0;
+        while (offset < compressed.Length)
+        {
+            token.ThrowIfCancellationRequested();
+            int size = Math.Min(65536, compressed.Length - offset);
+            source.ReadExactly(compressed, offset, size);
+            offset += size;
+        }
+        token.ThrowIfCancellationRequested();
         byte[] decoded = new byte[block.Decoded];
         nuint length = (nuint)decoded.Length;
         const int success = 3;
@@ -36,6 +44,7 @@ internal static class Lzham
         {
             throw new InvalidDataException($"Cannot load LZHAM Alpha8: {ex.Message}", ex);
         }
+        token.ThrowIfCancellationRequested();
         output.Write(decoded);
     }
 }

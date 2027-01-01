@@ -82,13 +82,16 @@ internal static class Discovery
     public static Dictionary<string, Settings> Steam(Action<string>? diagnostic = null)
     {
         var directories = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var installed = SteamApps(diagnostic, directories);
+        var installed = DiscoverApps(diagnostic, directories, forTemplates: true);
         return Game.All.Where(game => installed.ContainsKey(game.AppId))
             .ToDictionary(game => game.Id, game => FromGame(game, installed[game.AppId], directories));
     }
 
     internal static Dictionary<int, string> SteamApps(Action<string>? diagnostic = null,
-        Dictionary<string, string>? directories = null)
+        Dictionary<string, string>? directories = null) => DiscoverApps(diagnostic, directories, forTemplates: false);
+
+    private static Dictionary<int, string> DiscoverApps(Action<string>? diagnostic,
+        Dictionary<string, string>? directories, bool forTemplates)
     {
         var steam = Environment.GetEnvironmentVariable("SteamPath");
         if (steam == null && OperatingSystem.IsWindows())
@@ -125,7 +128,7 @@ internal static class Discovery
                 var dir = Path.GetFullPath(Path.Combine(apps, "common", name));
                 if (!Directory.Exists(dir)) continue;
                 // App 730 now distributes CS2; only select its legacy Source installation.
-                if (id == 730 && (File.Exists(Path.Combine(dir, "csgo.exe")) ||
+                if (forTemplates && id == 730 && (File.Exists(Path.Combine(dir, "csgo.exe")) ||
                     entry.TryGetValue("name", out var title) && title.ToString() == "Counter-Strike: Global Offensive"))
                     id = 4465480;
                 installed.TryAdd(id, dir);

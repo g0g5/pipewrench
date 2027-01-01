@@ -11,6 +11,11 @@ internal sealed class PackageReader(FileStream input, CancellationToken token)
     private readonly MemoryStream text = new();
     public long Limit { get; set; } = input.Length;
 
+    internal void CheckCancellation() => token.ThrowIfCancellationRequested();
+
+    public static bool Supports(string extension) =>
+        extension.ToLowerInvariant() is ".vpk" or ".fpx" or ".gma" or ".apk";
+
     public string ReadName() => ReadText(32767);
 
     public string ReadText(int maxBytes = int.MaxValue)
@@ -67,20 +72,27 @@ internal sealed class PackageReader(FileStream input, CancellationToken token)
         byte version = reader.ReadByte();
         reader.ReadUInt64(); // Steam ID
         reader.ReadUInt64(); // timestamp
+        // Required content is a list of zero-terminated strings followed by an empty string.
         if (version > 1)
-            reader.ReadText(); // required content
+            while (reader.ReadText().Length != 0) { }
         string title = reader.ReadText();
         string description = reader.ReadText();
         reader.ReadText(); // author
         reader.ReadUInt32(); // addon version
 
         var archive = new PackageArchive(reader.BaseStream.Length);
-        archive.Entries.Add(new("addon.json", [], Generate: output =>
+        archive.Entries.Add(new("addon.json", [], Generate: limit =>
         {
             // Preserve GmaFile.GetAddonJsonText's literal substitutions and encoding.
-            string json = description.Replace("\"description\":", "\"title\":")
-                .Replace("\"Description\",", $"\"{title}\",").Trim().Replace("\n", "\r\n");
-            output.Write(Encoding.ASCII.GetBytes(json));
+            const string placeholder = "\"Description\",";
+            string json = description.Replace("\"description\":", "\"title\":").Trim();
+            string replacement = $"\"{title}\",";
+            long count = json.AsSpan().Count(placeholder);
+            long length = (long)json.Length + json.AsSpan().Count('\n') +
+                count * ((long)replacement.Length + replacement.AsSpan().Count('\n') - placeholder.Length);
+            if (length > limit || length > Array.MaxLength)
+                throw new InvalidDataException("Generated addon.json exceeds the size limit.");
+            return Encoding.ASCII.GetBytes(json.Replace(placeholder, replacement).Replace("\n", "\r\n"));
         }));
         List<(string Name, long Size)> directory = [];
         while (reader.ReadUInt32() != 0)
@@ -95,6 +107,7 @@ internal sealed class PackageReader(FileStream input, CancellationToken token)
         long offset = reader.BaseStream.Position;
         foreach (var (name, size) in directory)
         {
+            reader.CheckCancellation();
             archive.Entries.Add(new(name, [new(offset, size)]));
             offset = checked(offset + size);
         }

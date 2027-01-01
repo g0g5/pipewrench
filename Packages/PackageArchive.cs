@@ -37,61 +37,34 @@ internal static class PackageExtraction
                 }
             }
 
-            byte[] buffer = new byte[65536];
             foreach (var entry in archive.Entries)
             {
                 task.Token.ThrowIfCancellationRequested();
-                if (entry.Generate != null)
-                {
-                    task.Write(entry.Name, entry.Generate);
-                    continue;
-                }
                 Stream data = directory;
-                long end = archive.DataEnd;
                 if (entry.Volume != null)
                 {
                     if (!volumes.TryGetValue(entry.Volume, out var volume))
                         continue;
                     data = volume;
-                    end = volume.Length;
                 }
-                if (entry.Blocks.Any(block => !block.Fits(archive.DataStart, end)))
+                try
                 {
-                    task.Error("invalid_entry_range", entry.Volume ?? task.Source, $"Invalid or truncated data for {entry.Name}.");
+                    archive.ValidateEntry(entry, directory, data, long.MaxValue, task.Token);
+                }
+                catch (InvalidDataException ex)
+                {
+                    task.Error("invalid_entry_range", entry.Volume ?? task.Source, ex.Message);
                     continue;
                 }
+                // Disk extraction streams large entries without the viewer's memory budget.
                 task.Write(entry.Name, output =>
-                {
-                    if (entry.PreloadSize != 0)
-                        Copy(directory, entry.PreloadOffset, entry.PreloadSize, output, buffer, task.Token);
-                    foreach (var block in entry.Blocks)
-                    {
-                        task.Token.ThrowIfCancellationRequested();
-                        if (block.Stored == block.Decoded)
-                            Copy(data, block.Offset, block.Stored, output, buffer, task.Token);
-                        else
-                            Lzham.Decode(data, block, output);
-                    }
-                });
+                    archive.CopyEntry(entry, directory, data, output, long.MaxValue, task.Token));
             }
         }
         finally
         {
             foreach (var volume in volumes.Values)
                 volume.Dispose();
-        }
-    }
-
-    private static void Copy(Stream source, long offset, long length, Stream output, byte[] buffer, CancellationToken token)
-    {
-        source.Position = offset;
-        while (length > 0)
-        {
-            token.ThrowIfCancellationRequested();
-            int size = (int)Math.Min(length, buffer.Length);
-            source.ReadExactly(buffer, 0, size);
-            output.Write(buffer, 0, size);
-            length -= size;
         }
     }
 }

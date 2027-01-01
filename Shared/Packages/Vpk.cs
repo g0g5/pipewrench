@@ -80,7 +80,7 @@ internal static class Vpk
         if (dataStart > reader.BaseStream.Length)
             throw new InvalidDataException("Truncated VPK directory.");
         reader.Limit = dataStart;
-        var archive = new PackageArchive(dataEnd);
+        var archive = new PackageArchive(dataEnd, dataStart);
         string prefix = Path.GetFileNameWithoutExtension(file);
         if (prefix.EndsWith(fpx ? "_fdr" : "_dir", StringComparison.OrdinalIgnoreCase))
             prefix = prefix[..^4];
@@ -114,6 +114,7 @@ internal static class Vpk
             {
                 do
                 {
+                    reader.CheckCancellation();
                     if (reader.BaseStream.Position > reader.Limit - 32)
                         throw new InvalidDataException("Truncated Titanfall block descriptor.");
                     reader.ReadUInt32(); // entry flags
@@ -147,7 +148,7 @@ internal static class Vpk
 
     // Bloodlines type 0 has no signature. Its directory must end exactly at
     // the nine-byte footer. Type 1 is only an index, not an extractable package.
-    private static PackageArchive? BloodlinesDirectory(BinaryReader reader)
+    private static PackageArchive? BloodlinesDirectory(PackageReader reader)
     {
         var stream = reader.BaseStream;
         long end = stream.Length - 9;
@@ -163,6 +164,7 @@ internal static class Vpk
         stream.Position = directory;
         for (uint i = 0; i < count; i++)
         {
+            reader.CheckCancellation();
             if (stream.Position > end - 12)
                 return null;
             uint length = reader.ReadUInt32();

@@ -4,7 +4,7 @@ namespace Pipewrench.Assets;
 // volumes: directory order matters, and missing volumes are reported once.
 internal sealed class PackageHandler : IAssetHandler
 {
-    public bool Supports(string extension) => extension.ToLowerInvariant() is ".vpk" or ".fpx" or ".gma" or ".apk";
+    public bool Supports(string extension) => PackageReader.Supports(extension);
 
     public IEnumerable<string> Group(IReadOnlyList<string> files) => Group(files, false, CancellationToken.None);
 
