@@ -8,7 +8,17 @@ internal readonly record struct Vertex(Vector3 Position, Vector3 Normal, Vector4
 
 internal enum BlendMode { Opaque, Masked, Alpha, Additive }
 
-internal sealed record Texture(int Width, int Height, ReadOnlyMemory<byte> Rgba, bool Srgb);
+internal enum TextureFilter { Point, Linear, Trilinear, Anisotropic }
+
+internal sealed record Texture(int Width, int Height, ReadOnlyMemory<byte> Rgba, bool Srgb)
+{
+    // Rgba is level zero. Supplied RGBA8 levels take precedence over automatic generation.
+    public IReadOnlyList<ReadOnlyMemory<byte>> Mips { get; init; } = [];
+    public bool GenerateMips { get; init; }
+    public bool ClampU { get; init; }
+    public bool ClampV { get; init; }
+    public TextureFilter Filter { get; init; } = TextureFilter.Linear;
+}
 
 // Shader identifies the source material. Program names the actual GPU program after fallback.
 internal sealed record Material(int Index, string Name, string Shader, string Program,

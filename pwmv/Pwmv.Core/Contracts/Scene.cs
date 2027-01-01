@@ -48,8 +48,18 @@ internal interface IPoseSampler
     Pose Sample(ModelState state, CancellationToken token);
 }
 
+internal enum MeshOrder { DepthSorted, Submission }
+
 internal sealed record SceneFrame(ModelState State, Pose Pose, IReadOnlyList<DrawMesh> Meshes,
-    IReadOnlyList<Warning> Warnings);
+    IReadOnlyList<Warning> Warnings)
+{
+    // Submission preserves mesh and triangle order, including interleaved transparent draws.
+    public MeshOrder Order { get; init; } = MeshOrder.DepthSorted;
+    public Lighting? DefaultLight { get; init; }
+    // Textured shaders supply encoded RGB and blend in that space.
+    public bool EncodedOutput { get; init; }
+    public bool IntegerPixelCenters { get; init; }
+}
 
 internal interface IScene : IDisposable
 {

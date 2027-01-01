@@ -1,0 +1,61 @@
+<Project>
+  <ItemGroup>
+    <PackageReference Include="Vortice.Direct3D11" Version="[3.9.0]" />
+    <PackageReference Include="Vortice.DXGI" Version="[3.9.0]" />
+    <PackageReference Include="Microsoft.Windows.SDK.CPP" Version="[10.0.26100.9457]"
+                      PrivateAssets="all" ExcludeAssets="all" GeneratePathProperty="true" />
+    <None Update="Rendering/THIRD-PARTY-NOTICES.txt" TargetPath="THIRD-PARTY-NOTICES.txt"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <PwmvShader Include="Rendering/**/*.hlsl;GoldSrc/**/*.hlsl;Source/**/*.hlsl;Preview/**/*.hlsl" />
+    <PwmvInclude Include="Rendering/**/*.hlsli;GoldSrc/**/*.hlsli;Source/**/*.hlsli;Preview/**/*.hlsli" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <PwmvFxcDir>$(PkgMicrosoft_Windows_SDK_CPP)\c\bin\10.0.26100.0\x64</PwmvFxcDir>
+    <PwmvShaderProps>$(MSBuildThisFileFullPath)</PwmvShaderProps>
+  </PropertyGroup>
+
+  <Target Name="ValidatePwmvShaderNames">
+    <RemoveDuplicates Inputs="@(PwmvShader->'%(Filename)')">
+      <Output TaskParameter="HadAnyDuplicates" PropertyName="PwmvDuplicateShaderNames" />
+    </RemoveDuplicates>
+    <Error Condition="'$(PwmvDuplicateShaderNames)' == 'true'"
+           Text="Each pwmv shader needs a unique filename. Found @(PwmvShader)." />
+  </Target>
+
+  <!-- A deleted include disappears from the glob. Keep the input set and its contents
+       in an incremental dependency that survives additions, moves and removals. -->
+  <Target Name="TrackPwmvShaderInputs" DependsOnTargets="ValidatePwmvShaderNames">
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <GetFileHash Files="@(PwmvShader);@(PwmvInclude)">
+      <Output TaskParameter="Items" ItemName="_PwmvShaderInput" />
+    </GetFileHash>
+    <WriteLinesToFile File="$(IntermediateOutputPath)pwmv.shader-inputs"
+                      Lines="@(_PwmvShaderInput->'%(Identity) %(FileHash)')"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <FileWrites Include="$(IntermediateOutputPath)pwmv.shader-inputs" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="CompilePwmvShaders" DependsOnTargets="TrackPwmvShaderInputs"
+          Inputs="$(IntermediateOutputPath)pwmv.shader-inputs;$(PwmvFxcDir)\fxc.exe;$(PwmvFxcDir)\d3dcompiler_47.dll;$(PwmvShaderProps);$(MSBuildProjectFullPath)"
+          Outputs="@(PwmvShader->'$(IntermediateOutputPath)%(Filename).vs.cso');@(PwmvShader->'$(IntermediateOutputPath)%(Filename).ps.cso')">
+    <Error Condition="!Exists('$(PwmvFxcDir)\fxc.exe') Or !Exists('$(PwmvFxcDir)\d3dcompiler_47.dll')"
+           Text="Restore Microsoft.Windows.SDK.CPP to compile the pwmv shaders." />
+    <Exec Command="&quot;$(PwmvFxcDir)\fxc.exe&quot; /nologo /Ges /WX /O3 /I Rendering /T vs_5_0 /E VSMain /Fo &quot;$(IntermediateOutputPath)%(PwmvShader.Filename).vs.cso&quot; &quot;%(PwmvShader.Identity)&quot;" />
+    <Exec Command="&quot;$(PwmvFxcDir)\fxc.exe&quot; /nologo /Ges /WX /O3 /I Rendering /T ps_5_0 /E PSMain /Fo &quot;$(IntermediateOutputPath)%(PwmvShader.Filename).ps.cso&quot; &quot;%(PwmvShader.Identity)&quot;" />
+  </Target>
+
+  <Target Name="EmbedPwmvShaders" BeforeTargets="AssignTargetPaths" DependsOnTargets="CompilePwmvShaders"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+    <!-- Without WithCulture=false, MSBuild moves *.ps.cso to the Pashto satellite assembly. -->
+    <ItemGroup>
+      <EmbeddedResource Include="$(IntermediateOutputPath)%(PwmvShader.Filename).vs.cso"
+                        WithCulture="false" LogicalName="pwmv.%(PwmvShader.Filename).vs.cso" />
+      <EmbeddedResource Include="$(IntermediateOutputPath)%(PwmvShader.Filename).ps.cso"
+                        WithCulture="false" LogicalName="pwmv.%(PwmvShader.Filename).ps.cso" />
+      <FileWrites Include="@(PwmvShader->'$(IntermediateOutputPath)%(Filename).vs.cso');@(PwmvShader->'$(IntermediateOutputPath)%(Filename).ps.cso')" />
+    </ItemGroup>
+  </Target>
+</Project>
