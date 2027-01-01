@@ -114,16 +114,6 @@ internal sealed class Profile
 
 internal static class Input
 {
-    public static readonly ToolJson Json = new(new JsonSerializerOptions
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        AllowDuplicateProperties = false,
-        WriteIndented = true,
-        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-    });
-
     public static string Text(string? value, string field) =>
         !string.IsNullOrWhiteSpace(value) && !value.Contains('\0') ? value : throw new InvalidDataException($"Invalid or missing {field}.");
 
@@ -142,14 +132,14 @@ internal partial class ProfileToml : TomlSerializerContext;
 
 internal sealed class Store
 {
-    private static readonly string FileName = Path.Combine(Environment.GetEnvironmentVariable("USERPROFILE")
+    internal static readonly string FileName = Path.Combine(Environment.GetEnvironmentVariable("USERPROFILE")
         ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", "pipewrench", "profiles.toml");
 
     public Dictionary<string, Profile> Profiles { get; set; } = [];
 
-    private string? loadedToml;
+    internal string? LoadedToml { get; set; }
 
-    private static string? ReadToml()
+    internal static string? ReadToml()
     {
         try
         {
@@ -167,40 +157,12 @@ internal sealed class Store
         var toml = ReadToml();
         if (toml == null) return new();
         var store = TomlSerializer.Deserialize(toml, ProfileToml.Default.Store)!;
-        store.loadedToml = toml;
+        store.LoadedToml = toml;
         foreach (var (id, profile) in store.Profiles)
         {
             if (id != profile.Id) throw new InvalidDataException($"Profile id mismatch: {id}");
             profile.Validate();
         }
         return store;
-    }
-
-    public void Save()
-    {
-        var toml = TomlSerializer.Serialize(this, ProfileToml.Default.Store);
-        Directory.CreateDirectory(Path.GetDirectoryName(FileName)!);
-        var temp = FileName + "." + Path.GetRandomFileName();
-        try
-        {
-            File.WriteAllText(temp, toml);
-            // Serialize only the compare-and-replace, never a form or stdin read.
-            using var mutex = new Mutex("Pipewrench.Profiles", new NamedWaitHandleOptions
-            {
-                CurrentUserOnly = true,
-                CurrentSessionOnly = false
-            });
-            try { mutex.WaitOne(); }
-            catch (AbandonedMutexException) { /* Ownership transferred; compare against disk below. */ }
-            try
-            {
-                if (ReadToml() != loadedToml)
-                    throw new IOException("Conflict: profiles.toml changed in another process. Retry the command.");
-                File.Move(temp, FileName, overwrite: true);
-                loadedToml = toml;
-            }
-            finally { mutex.ReleaseMutex(); }
-        }
-        finally { File.Delete(temp); }
     }
 }

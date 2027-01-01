@@ -79,7 +79,16 @@ internal static class Discovery
             tools.Add(Path.GetFileNameWithoutExtension(path), Builtin(Locate(path), gameDir));
     }
 
-    public static Dictionary<string, Settings> Steam()
+    public static Dictionary<string, Settings> Steam(Action<string>? diagnostic = null)
+    {
+        var directories = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var installed = SteamApps(diagnostic, directories);
+        return Game.All.Where(game => installed.ContainsKey(game.AppId))
+            .ToDictionary(game => game.Id, game => FromGame(game, installed[game.AppId], directories));
+    }
+
+    internal static Dictionary<int, string> SteamApps(Action<string>? diagnostic = null,
+        Dictionary<string, string>? directories = null)
     {
         var steam = Environment.GetEnvironmentVariable("SteamPath");
         if (steam == null && OperatingSystem.IsWindows())
@@ -89,7 +98,7 @@ internal static class Discovery
 
         var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { steam };
         var folders = Path.Combine(steam, "steamapps", "libraryfolders.vdf");
-        if (File.Exists(folders) && Read(folders) is { } entries)
+        if (File.Exists(folders) && Read(folders, diagnostic) is { } entries)
         {
             foreach (var (index, entry) in entries)
             {
@@ -100,14 +109,13 @@ internal static class Discovery
         }
 
         var installed = new Dictionary<int, string>();
-        var directories = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var root in roots)
         {
             var apps = Path.Combine(root, "steamapps");
             if (!Directory.Exists(apps)) continue;
             foreach (var file in Directory.EnumerateFiles(apps, "appmanifest_*.acf"))
             {
-                if (Read(file) is not { } entry ||
+                if (Read(file, diagnostic) is not { } entry ||
                     !entry.TryGetValue("appid", out var app) || !int.TryParse(app.ToString(), out int id) ||
                     !entry.TryGetValue("installdir", out var folder)) continue;
                 if (entry.TryGetValue("StateFlags", out var flags) &&
@@ -121,14 +129,13 @@ internal static class Discovery
                     entry.TryGetValue("name", out var title) && title.ToString() == "Counter-Strike: Global Offensive"))
                     id = 4465480;
                 installed.TryAdd(id, dir);
-                directories.TryAdd(name, dir);
+                directories?.TryAdd(name, dir);
             }
         }
-        return Game.All.Where(game => installed.ContainsKey(game.AppId))
-            .ToDictionary(game => game.Id, game => FromGame(game, installed[game.AppId], directories));
+        return installed;
     }
 
-    private static KVObject? Read(string file)
+    private static KVObject? Read(string file, Action<string>? diagnostic)
     {
         try
         {
@@ -138,7 +145,7 @@ internal static class Discovery
         }
         catch (Exception ex) when (ex is KeyValueException or IOException or UnauthorizedAccessException)
         {
-            Console.Error.WriteLine($"{file}: {ex.Message}");
+            diagnostic?.Invoke($"{file}: {ex.Message}");
             return null;
         }
     }

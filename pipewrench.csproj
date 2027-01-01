@@ -6,7 +6,7 @@
     <VersionPrefix>1.0.1</VersionPrefix>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <DefaultItemExcludes>$(DefaultItemExcludes);artifacts/**;dist/**;tests/**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);artifacts/**;dist/**;tests/**;Shared/**;pwmv/**</DefaultItemExcludes>
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>pipewrench</ToolCommandName>
     <PackageOutputPath>$(MSBuildProjectDirectory)/artifacts/tools</PackageOutputPath>
@@ -27,14 +27,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="Shared/Pipewrench.Core.csproj" />
     <InternalsVisibleTo Include="Pipewrench.Tests" />
     <EmbeddedResource Include="Skills/pipewrench/SKILL.md" LogicalName="pipewrench.SKILL.md" />
     <None Update="README.md;LICENSE.txt;Native/LZHAM-LICENSE.txt" Pack="true" PackagePath="/" />
-    <None Update="Native/lzham_alpha8.dll;Native/LZHAM-LICENSE.txt;LICENSE.txt"
+    <None Update="LICENSE.txt"
           Condition="'$(PublishAot)' != 'true'"
           CopyToOutputDirectory="PreserveNewest" TargetPath="%(Filename)%(Extension)" />
   </ItemGroup>
-
-  <Import Project="Tools/Tools.props" />
 
 </Project>

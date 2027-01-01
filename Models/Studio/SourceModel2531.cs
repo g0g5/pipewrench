@@ -8,8 +8,6 @@ namespace Pipewrench.Assets.Studio;
 
 internal class SourceModel2531 : SourceModel10
 {
-	public static int MAX_NUM_BONES_PER_VERT = 3;
-
 	private SourceMdlFileData2531 theMdlFileData;
 
 	internal override bool ContainsMesh => theMdlFileData.theBodyParts?.Any(part => part.theModels?.Any(model => model.meshCount > 0) == true) == true;

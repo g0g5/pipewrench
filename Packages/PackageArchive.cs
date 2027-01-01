@@ -1,26 +1,12 @@
 namespace Pipewrench.Assets;
 
-internal readonly record struct PackageBlock(long Offset, long Stored, long Decoded)
+internal static class PackageExtraction
 {
-    public PackageBlock(long offset, long size) : this(offset, size, size) { }
-
-    public bool Fits(long start, long end) =>
-        Offset >= start && Stored >= 0 && Stored <= end - Offset &&
-        (Stored == Decoded || Stored > 0 && Stored <= Array.MaxLength && Decoded > 0 && Decoded <= Array.MaxLength);
-}
-
-internal sealed record PackageEntry(string Name, List<PackageBlock> Blocks, string? Volume = null,
-    long PreloadOffset = 0, int PreloadSize = 0, Action<Stream>? Generate = null);
-
-internal sealed class PackageArchive(long dataEnd, long dataStart = 0)
-{
-    public List<PackageEntry> Entries { get; } = [];
-
-    public ListedEntry[] ListEntries(CancellationToken token)
+    public static ListedEntry[] ListEntries(this PackageArchive archive, CancellationToken token)
     {
-        var result = new ListedEntry[Entries.Count];
+        var result = new ListedEntry[archive.Entries.Count];
         int i = 0;
-        foreach (var entry in Entries)
+        foreach (var entry in archive.Entries)
         {
             token.ThrowIfCancellationRequested();
             result[i++] = new(entry.Name.Replace('\\', '/'), entry.Generate == null ? "stored" : "generated");
@@ -28,15 +14,15 @@ internal sealed class PackageArchive(long dataEnd, long dataStart = 0)
         return result;
     }
 
-    public void Extract(AssetTask task, Stream directory)
+    public static void Extract(this PackageArchive archive, AssetTask task, Stream directory)
     {
-        task.Selection?.Filter(Entries, task.Token);
-        if (Entries.Count == 0) return;
+        task.Selection?.Filter(archive.Entries, task.Token);
+        if (archive.Entries.Count == 0) return;
 
         var volumes = new Dictionary<string, FileStream>(StringComparer.OrdinalIgnoreCase);
         try
         {
-            foreach (var group in Entries.Where(e => e.Volume != null).GroupBy(e => e.Volume!))
+            foreach (var group in archive.Entries.Where(e => e.Volume != null).GroupBy(e => e.Volume!))
             {
                 task.Token.ThrowIfCancellationRequested();
                 task.Dependency(group.Key);
@@ -52,7 +38,7 @@ internal sealed class PackageArchive(long dataEnd, long dataStart = 0)
             }
 
             byte[] buffer = new byte[65536];
-            foreach (var entry in Entries)
+            foreach (var entry in archive.Entries)
             {
                 task.Token.ThrowIfCancellationRequested();
                 if (entry.Generate != null)
@@ -61,7 +47,7 @@ internal sealed class PackageArchive(long dataEnd, long dataStart = 0)
                     continue;
                 }
                 Stream data = directory;
-                long end = dataEnd;
+                long end = archive.DataEnd;
                 if (entry.Volume != null)
                 {
                     if (!volumes.TryGetValue(entry.Volume, out var volume))
@@ -69,7 +55,7 @@ internal sealed class PackageArchive(long dataEnd, long dataStart = 0)
                     data = volume;
                     end = volume.Length;
                 }
-                if (entry.Blocks.Any(block => !block.Fits(dataStart, end)))
+                if (entry.Blocks.Any(block => !block.Fits(archive.DataStart, end)))
                 {
                     task.Error("invalid_entry_range", entry.Volume ?? task.Source, $"Invalid or truncated data for {entry.Name}.");
                     continue;

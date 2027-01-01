@@ -13,6 +13,6 @@ internal class SourceVtxVertex107
 
 	public SourceVtxVertex107()
 	{
-		boneIndex = new short[checked(SourceModel2531.MAX_NUM_BONES_PER_VERT - 1 + 1)];
+		boneIndex = new short[checked(SourceConstants.MAX_NUM_BONES_PER_VERT - 1 + 1)];
 	}
 }

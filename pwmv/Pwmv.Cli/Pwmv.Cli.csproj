@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>pwmv</AssemblyName>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>pwmv</ToolCommandName>
+    <PackageOutputPath>$(MSBuildProjectDirectory)/../../artifacts/tools</PackageOutputPath>
+    <PackageLicenseFile>LICENSE.txt</PackageLicenseFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Pwmv.Core/Pwmv.Core.csproj" />
+    <InternalsVisibleTo Include="Pipewrench.Tests" />
+    <None Include="../../LICENSE.txt" Link="LICENSE.txt" Pack="true" PackagePath="/"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../Native/LZHAM-LICENSE.txt" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>

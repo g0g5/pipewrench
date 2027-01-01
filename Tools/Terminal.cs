@@ -70,7 +70,7 @@ internal static class Terminal
             if (plan.Reason != null) details.Insert(0, plan.Reason);
             if (plan.Defaults != null)
                 foreach (var (id, defaults) in plan.Defaults)
-                    details.Add($"{id}: {JsonSerializer.SerializeToNode(defaults, Input.Json.Tool)!.ToJsonString()}");
+                    details.Add($"{id}: {JsonSerializer.SerializeToNode(defaults, ToolJson.Cli.Tool)!.ToJsonString()}");
             details.AddRange(plan.Changes.Select(c => c.ToString()));
             int width = Math.Max(1, Console.WindowWidth - 5);
             var wrapped = details.SelectMany(s => s.Chunk(width).Select(chunk => "  " + new string(chunk))).ToList();
@@ -163,8 +163,8 @@ internal static class Terminal
                         result[fields[i]] = fields[i] is "args" or "env"
                             ? JsonNode.Parse(values[i]) ?? throw new JsonException($"Invalid {fields[i]}") : values[i];
                     }
-                    if (fields.Contains("engine")) result.Deserialize(Input.Json.Settings)!.Validate(editing);
-                    else result.Deserialize(Input.Json.Tool)!.Validate(editing);
+                    if (fields.Contains("engine")) result.Deserialize(ToolJson.Cli.Settings)!.Validate(editing);
+                    else result.Deserialize(ToolJson.Cli.Tool)!.Validate(editing);
                     return result;
                 }
                 catch (Exception ex) when (ex is InvalidDataException or JsonException) { error = ex.Message; }

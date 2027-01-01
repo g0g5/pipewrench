@@ -9,20 +9,6 @@ namespace Pipewrench.Assets.Studio;
 [StandardModule]
 internal sealed class Common
 {
-	public static string ReadPhyCollisionTextSection(BinaryReader theInputFileReader, long endOffset)
-	{
-		string result = "";
-		{
-			if (endOffset > theInputFileReader.BaseStream.Position)
-			{
-				result = FileManager.ReadText(theInputFileReader, checked((int)(endOffset - theInputFileReader.BaseStream.Position - 1)));
-				theInputFileReader.ReadChar();
-				result = result.Substring(0, result.IndexOf('\0'));
-			}
-		}
-		return result;
-	}
-
 	public static string GetFlexRule(List<SourceMdlFlexDesc> flexDescs, List<SourceMdlFlexController> flexControllers, SourceMdlFlexRule flexRule)
 	{
 		string flexRuleEquation = "\t";

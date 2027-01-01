@@ -2,12 +2,15 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Globalization;
 using Microsoft.VisualBasic.CompilerServices;
 
 namespace Pipewrench.Assets.Studio;
 
 internal class SourcePhyFile
 {
+	private static readonly NumberFormatInfo NumberFormat = new CultureInfo("en-US", useUserOverride: false).NumberFormat;
+
 	private BinaryReader theInputFileReader;
 
 	private SourcePhyFileData thePhyFileData;
@@ -247,7 +250,7 @@ internal class SourcePhyFile
 						switch (key)
 						{
 						case "index":
-							aSourcePhysCollisionModel.theIndex = int.Parse(value, StudioDefaults.InternalNumberFormat);
+							aSourcePhysCollisionModel.theIndex = int.Parse(value, NumberFormat);
 							break;
 						case "name":
 							aSourcePhysCollisionModel.theName = value;
@@ -257,13 +260,13 @@ internal class SourcePhyFile
 							aSourcePhysCollisionModel.theParentName = value;
 							break;
 						case "mass":
-							aSourcePhysCollisionModel.theMass = float.Parse(value, StudioDefaults.InternalNumberFormat);
+							aSourcePhysCollisionModel.theMass = float.Parse(value, NumberFormat);
 							break;
 						case "surfaceprop":
 							aSourcePhysCollisionModel.theSurfaceProp = value;
 							break;
 						case "damping":
-							aSourcePhysCollisionModel.theDamping = float.Parse(value, StudioDefaults.InternalNumberFormat);
+							aSourcePhysCollisionModel.theDamping = float.Parse(value, NumberFormat);
 							if (theDampingToCountMap.ContainsKey(aSourcePhysCollisionModel.theDamping))
 							{
 								theDampingToCountMap[aSourcePhysCollisionModel.theDamping]++;
@@ -274,7 +277,7 @@ internal class SourcePhyFile
 							}
 							break;
 						case "rotdamping":
-							aSourcePhysCollisionModel.theRotDamping = float.Parse(value, StudioDefaults.InternalNumberFormat);
+							aSourcePhysCollisionModel.theRotDamping = float.Parse(value, NumberFormat);
 							if (theRotDampingToCountMap.ContainsKey(aSourcePhysCollisionModel.theRotDamping))
 							{
 								theRotDampingToCountMap[aSourcePhysCollisionModel.theRotDamping]++;
@@ -286,14 +289,14 @@ internal class SourcePhyFile
 							break;
 						case "drag":
 							aSourcePhysCollisionModel.theDragCoefficientIsValid = true;
-							aSourcePhysCollisionModel.theDragCoefficient = float.Parse(value, StudioDefaults.InternalNumberFormat);
+							aSourcePhysCollisionModel.theDragCoefficient = float.Parse(value, NumberFormat);
 							break;
 						case "rollingDrag":
 							aSourcePhysCollisionModel.theRollingDragCoefficientIsValid = true;
-							aSourcePhysCollisionModel.theRollingDragCoefficient = float.Parse(value, StudioDefaults.InternalNumberFormat);
+							aSourcePhysCollisionModel.theRollingDragCoefficient = float.Parse(value, NumberFormat);
 							break;
 						case "inertia":
-							aSourcePhysCollisionModel.theInertia = float.Parse(value, StudioDefaults.InternalNumberFormat);
+							aSourcePhysCollisionModel.theInertia = float.Parse(value, NumberFormat);
 							if (theInertiaToCountMap.ContainsKey(aSourcePhysCollisionModel.theInertia))
 							{
 								theInertiaToCountMap[aSourcePhysCollisionModel.theInertia]++;
@@ -304,11 +307,11 @@ internal class SourcePhyFile
 							}
 							break;
 						case "volume":
-							aSourcePhysCollisionModel.theVolume = float.Parse(value, StudioDefaults.InternalNumberFormat);
+							aSourcePhysCollisionModel.theVolume = float.Parse(value, NumberFormat);
 							break;
 						case "massbias":
 							aSourcePhysCollisionModel.theMassBiasIsValid = true;
-							aSourcePhysCollisionModel.theMassBias = float.Parse(value, StudioDefaults.InternalNumberFormat);
+							aSourcePhysCollisionModel.theMassBias = float.Parse(value, NumberFormat);
 							break;
 						}
 					}
@@ -387,37 +390,37 @@ internal class SourcePhyFile
 						switch (key)
 						{
 						case "parent":
-							aSourceRagdollConstraintDesc.theParentIndex = int.Parse(value, StudioDefaults.InternalNumberFormat);
+							aSourceRagdollConstraintDesc.theParentIndex = int.Parse(value, NumberFormat);
 							break;
 						case "child":
-							aSourceRagdollConstraintDesc.theChildIndex = int.Parse(value, StudioDefaults.InternalNumberFormat);
+							aSourceRagdollConstraintDesc.theChildIndex = int.Parse(value, NumberFormat);
 							break;
 						case "xmin":
-							aSourceRagdollConstraintDesc.theXMin = float.Parse(value, StudioDefaults.InternalNumberFormat);
+							aSourceRagdollConstraintDesc.theXMin = float.Parse(value, NumberFormat);
 							break;
 						case "xmax":
-							aSourceRagdollConstraintDesc.theXMax = float.Parse(value, StudioDefaults.InternalNumberFormat);
+							aSourceRagdollConstraintDesc.theXMax = float.Parse(value, NumberFormat);
 							break;
 						case "xfriction":
-							aSourceRagdollConstraintDesc.theXFriction = float.Parse(value, StudioDefaults.InternalNumberFormat);
+							aSourceRagdollConstraintDesc.theXFriction = float.Parse(value, NumberFormat);
 							break;
 						case "ymin":
-							aSourceRagdollConstraintDesc.theYMin = float.Parse(value, StudioDefaults.InternalNumberFormat);
+							aSourceRagdollConstraintDesc.theYMin = float.Parse(value, NumberFormat);
 							break;
 						case "ymax":
-							aSourceRagdollConstraintDesc.theYMax = float.Parse(value, StudioDefaults.InternalNumberFormat);
+							aSourceRagdollConstraintDesc.theYMax = float.Parse(value, NumberFormat);
 							break;
 						case "yfriction":
-							aSourceRagdollConstraintDesc.theYFriction = float.Parse(value, StudioDefaults.InternalNumberFormat);
+							aSourceRagdollConstraintDesc.theYFriction = float.Parse(value, NumberFormat);
 							break;
 						case "zmin":
-							aSourceRagdollConstraintDesc.theZMin = float.Parse(value, StudioDefaults.InternalNumberFormat);
+							aSourceRagdollConstraintDesc.theZMin = float.Parse(value, NumberFormat);
 							break;
 						case "zmax":
-							aSourceRagdollConstraintDesc.theZMax = float.Parse(value, StudioDefaults.InternalNumberFormat);
+							aSourceRagdollConstraintDesc.theZMax = float.Parse(value, NumberFormat);
 							break;
 						case "zfriction":
-							aSourceRagdollConstraintDesc.theZFriction = float.Parse(value, StudioDefaults.InternalNumberFormat);
+							aSourceRagdollConstraintDesc.theZFriction = float.Parse(value, NumberFormat);
 							break;
 						}
 					}
@@ -477,8 +480,8 @@ internal class SourcePhyFile
 						if (tokens.Length == 2)
 						{
 							SourcePhyCollisionPair aSourcePhyCollisionPair = new SourcePhyCollisionPair();
-							aSourcePhyCollisionPair.obj0 = int.Parse(tokens[0], StudioDefaults.InternalNumberFormat);
-							aSourcePhyCollisionPair.obj1 = int.Parse(tokens[1], StudioDefaults.InternalNumberFormat);
+							aSourcePhyCollisionPair.obj0 = int.Parse(tokens[0], NumberFormat);
+							aSourcePhyCollisionPair.obj1 = int.Parse(tokens[1], NumberFormat);
 							thePhyFileData.theSourcePhyCollisionPairs.Add(aSourcePhyCollisionPair);
 						}
 					}
@@ -534,19 +537,19 @@ internal class SourcePhyFile
 						switch (key)
 						{
 						case "animfrictionmin":
-							thePhyFileData.theSourcePhyAnimatedFrictionSection.animFrictionMin = float.Parse(value, StudioDefaults.InternalNumberFormat);
+							thePhyFileData.theSourcePhyAnimatedFrictionSection.animFrictionMin = float.Parse(value, NumberFormat);
 							break;
 						case "animfrictionmax":
-							thePhyFileData.theSourcePhyAnimatedFrictionSection.animFrictionMax = float.Parse(value, StudioDefaults.InternalNumberFormat);
+							thePhyFileData.theSourcePhyAnimatedFrictionSection.animFrictionMax = float.Parse(value, NumberFormat);
 							break;
 						case "animfrictiontimein":
-							thePhyFileData.theSourcePhyAnimatedFrictionSection.animFrictionTimeIn = float.Parse(value, StudioDefaults.InternalNumberFormat);
+							thePhyFileData.theSourcePhyAnimatedFrictionSection.animFrictionTimeIn = float.Parse(value, NumberFormat);
 							break;
 						case "animfrictiontimeout":
-							thePhyFileData.theSourcePhyAnimatedFrictionSection.animFrictionTimeOut = float.Parse(value, StudioDefaults.InternalNumberFormat);
+							thePhyFileData.theSourcePhyAnimatedFrictionSection.animFrictionTimeOut = float.Parse(value, NumberFormat);
 							break;
 						case "animfrictiontimehold":
-							thePhyFileData.theSourcePhyAnimatedFrictionSection.animFrictionTimeHold = float.Parse(value, StudioDefaults.InternalNumberFormat);
+							thePhyFileData.theSourcePhyAnimatedFrictionSection.animFrictionTimeHold = float.Parse(value, NumberFormat);
 							break;
 						}
 					}
@@ -610,7 +613,7 @@ internal class SourcePhyFile
 						}
 						else if (Operators.CompareString(key, "totalmass", TextCompare: false) == 0)
 						{
-							thePhyFileData.theSourcePhyEditParamsSection.totalMass = float.Parse(value, StudioDefaults.InternalNumberFormat);
+							thePhyFileData.theSourcePhyEditParamsSection.totalMass = float.Parse(value, NumberFormat);
 						}
 					}
 				}
@@ -633,6 +636,20 @@ internal class SourcePhyFile
 		}
 	}
 
+	private static string ReadPhyCollisionTextSection(BinaryReader theInputFileReader, long endOffset)
+	{
+		string result = "";
+		{
+			if (endOffset > theInputFileReader.BaseStream.Position)
+			{
+				result = FileManager.ReadText(theInputFileReader, checked((int)(endOffset - theInputFileReader.BaseStream.Position - 1)));
+				theInputFileReader.ReadChar();
+				result = result.Substring(0, result.IndexOf('\0'));
+			}
+		}
+		return result;
+	}
+
 	public void ReadCollisionTextSection()
 	{
 		long fileOffsetStart = theInputFileReader.BaseStream.Position;
@@ -641,7 +658,7 @@ internal class SourcePhyFile
 			try
 			{
 				long endOffset = ((thePhyEndOffset != 0) ? thePhyEndOffset : (theInputFileReader.BaseStream.Length - 1));
-				thePhyFileData.theSourcePhyCollisionText = Common.ReadPhyCollisionTextSection(theInputFileReader, endOffset);
+				thePhyFileData.theSourcePhyCollisionText = ReadPhyCollisionTextSection(theInputFileReader, endOffset);
 			}
 			catch (Exception ex) when (ex is not IOException and not OperationCanceledException and not OutOfMemoryException)
 			{

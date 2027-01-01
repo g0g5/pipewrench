@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <DebugType Condition="'$(PublishAot)' == 'true'">none</DebugType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="pipewrench" />
+    <InternalsVisibleTo Include="Pwmv.Core" />
+    <InternalsVisibleTo Include="pwmv" />
+    <InternalsVisibleTo Include="Pipewrench.Tests" />
+    <None Include="../Native/lzham_alpha8.dll;../Native/LZHAM-LICENSE.txt"
+          Condition="'$(PublishAot)' != 'true'"
+          Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Import Project="../Tools/Tools.props" />
+</Project>

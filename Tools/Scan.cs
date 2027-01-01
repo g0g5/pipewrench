@@ -45,9 +45,9 @@ internal sealed class Plan(string id, Settings? snapshot)
             else
             {
                 var collisions = next.Builtins.Keys.Intersect(current.CustomTools.Keys).ToArray();
-                plan.Diff("", JsonSerializer.SerializeToNode(current.Snapshot, Input.Json.Settings),
-                    JsonSerializer.SerializeToNode(next, Input.Json.Settings),
-                    JsonSerializer.SerializeToNode(current.Overrides, Input.Json.Settings));
+                plan.Diff("", JsonSerializer.SerializeToNode(current.Snapshot, ToolJson.Cli.Settings),
+                    JsonSerializer.SerializeToNode(next, ToolJson.Cli.Settings),
+                    JsonSerializer.SerializeToNode(current.Overrides, ToolJson.Cli.Settings));
                 if (collisions.Length != 0)
                 {
                     plan.Status = "CONFLICT";
@@ -79,7 +79,7 @@ internal sealed partial class ToolCommand
         if (all && ids.Count > 0) throw new InvalidDataException("Choose --all or a list of IDs.");
         bool select = !all && ids.Count == 0 && !Preview;
         if (select && !Interactive) throw new InvalidDataException("Specify --dry-run, --all or a list of IDs.");
-        var games = Discovery.Steam();
+        var games = Discovery.Steam(Console.Error.WriteLine);
         var plans = (ids.Count == 0 ? games.Keys.AsEnumerable() : ids.Distinct())
             .Select(id => Plan.Compare(id, store.Profiles.GetValueOrDefault(id), games.GetValueOrDefault(id), scan: true))
             .ToArray();
@@ -91,7 +91,7 @@ internal sealed partial class ToolCommand
     {
         Settings? next = profile.Template == null
             ? Discovery.Probe(profile.Snapshot.Name!, profile.Engine(), profile.Directory())
-            : Discovery.Steam().GetValueOrDefault(profile.Template);
+            : Discovery.Steam(Console.Error.WriteLine).GetValueOrDefault(profile.Template);
         return Apply([Plan.Compare(profile.Id, profile, next)], scan: false);
     }
 
@@ -124,8 +124,8 @@ internal sealed partial class ToolCommand
             changed = true;
         }
         if (changed) store.Save();
-        if (Json && scan) Write(plans, Input.Json.PlanArray);
-        else if (Json) Write(plans[0], Input.Json.Plan);
+        if (Json && scan) Write(plans, ToolJson.Cli.PlanArray);
+        else if (Json) Write(plans[0], ToolJson.Cli.Plan);
         else if (plans.Length == 0) Console.WriteLine("No matching Steam games selected.");
         else foreach (var plan in plans)
         {
