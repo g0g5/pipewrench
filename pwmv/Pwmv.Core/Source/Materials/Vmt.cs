@@ -95,6 +95,13 @@ internal sealed class Vmt(Func<string, Resource> find, string baseline, Cancella
                 throw new InvalidDataException("Invalid or excessive VMT keys.");
             string value = input.Next();
             if (value == "}") throw new InvalidDataException($"Missing value for '{key}'.");
+            // Some stock model VMTs use three unquoted scalars for a tint.
+            // Restrict continuation to vector keys and numeric tokens.
+            if (key.ToLowerInvariant() is "$color" or "$color2" or "$envmaptint" or "$selfillumtint"
+                or "$detailtint" or "$phongtint" or "$phongfresnelranges" && Numeric(value))
+            {
+                for (int i = 0; i < 2 && Numeric(input.Peek()); i++) value += " " + input.Next();
+            }
             var children = value == "{" ? Block(input, depth + 1) : null;
             if (input.Peek() is { } test &&
                 (test.StartsWith("[$", StringComparison.Ordinal) || test.StartsWith("[!$", StringComparison.Ordinal)))
@@ -107,6 +114,9 @@ internal sealed class Vmt(Func<string, Resource> find, string baseline, Cancella
         }
         return fields;
     }
+
+    private static bool Numeric(string? text) => float.TryParse(text, System.Globalization.NumberStyles.Float,
+        System.Globalization.CultureInfo.InvariantCulture, out _);
 
     // Parse the tree first. Even a #base in a nested block must not touch
     // the resource set until all its enclosing conditions have matched.
@@ -158,7 +168,8 @@ internal sealed class Vmt(Func<string, Resource> find, string baseline, Cancella
         // Match the complete shader name (which can itself contain underscores).
         if (key.StartsWith(shader + "_", StringComparison.OrdinalIgnoreCase))
             key = key[(shader.Length + 1)..];
-        key = key.Replace("dx9_20b", "dx9");
+        // Both baselines support the PC DX9 shader-model 2_b path.
+        key = key.Replace("dx90_20b", "dx90").Replace("dx9_20b", "dx9");
         if (!key.Contains('_')) return Term(key);
         bool unknown = false, qualified = false;
         foreach (string part in key.Split('_'))

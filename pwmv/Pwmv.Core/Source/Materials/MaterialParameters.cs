@@ -11,7 +11,8 @@ internal sealed class MaterialParameters
     private readonly HashSet<string> consumed = new(StringComparer.OrdinalIgnoreCase)
     {
         "$surfaceprop", "$surfaceprop2", "$model", "$nodecal", "$decal", "$nofog",
-        "$receiveflashlight"
+        "$receiveflashlight", "$flashlightnolambert",
+        "$multipass" // DX6/7 pass selection has no effect on a DX9 model.
     };
     internal readonly HashSet<string> Unsupported = new(StringComparer.OrdinalIgnoreCase);
 
@@ -56,6 +57,18 @@ internal sealed class MaterialParameters
         return fallback;
     }
 
+    internal static float Bit(bool value) => value ? 1 : 0;
+
+    internal Vector4 Plane(string key, Vector4 fallback)
+    {
+        if (Get(key) is not { } raw) return fallback;
+        var parts = Parts(raw);
+        if (parts.Length == 4 && Parse(parts[0], out float x) && Parse(parts[1], out float y) &&
+            Parse(parts[2], out float z) && Parse(parts[3], out float w)) return new(x, y, z, w);
+        Unsupported.Add(key);
+        return fallback;
+    }
+
     internal bool Flag(string key) => Number(key) != 0;
 
     private static string[] Parts(string value) =>
@@ -66,6 +79,8 @@ internal sealed class MaterialParameters
         if (Get(key) is not { } text) return fallback;
         var parts = Parts(text);
         if (parts.Length == 1 && Parse(parts[0], out float scalar)) return new(scalar);
+        if (parts.Length == 2 && Parse(parts[0], out float x) && Parse(parts[1], out float y))
+            return new(x, y, 0);
         if (parts.Length >= 3 && Parse(parts[0], out float r) && Parse(parts[1], out float g) && Parse(parts[2], out float b))
             return new Vector3(r, g, b) / (text.TrimStart().StartsWith('{') ? 255 : 1);
         Unsupported.Add(key);
@@ -120,28 +135,101 @@ internal sealed class MaterialParameters
             "animatedtexture" => "animatedtextureframenumvar",
             _ => "resultvar"
         });
+        if (kind == "empty") return true;
         if (target == null || !target.StartsWith('$')) return false;
         float Input(string key, float fallback = 0)
         {
             if (proxy.Get(key) is not { } raw) return fallback;
-            if (raw.StartsWith('$')) raw = Get(raw) ?? (raw.Equals("$alpha", StringComparison.OrdinalIgnoreCase) ? "1" : "");
+            if (raw.StartsWith('$'))
+            {
+                if (raw.EndsWith(']') && raw.IndexOf('[') is > 0 and var open)
+                {
+                    if (!int.TryParse(raw.AsSpan(open + 1, raw.Length - open - 2), out int i) || i is < 0 or > 2)
+                        return float.NaN;
+                    var keyName = raw[..open];
+                    return Vector(keyName, keyName.Equals("$color", StringComparison.OrdinalIgnoreCase)
+                        ? Vector3.One : new(float.NaN))[i];
+                }
+                raw = Get(raw) ?? (raw.Equals("$alpha", StringComparison.OrdinalIgnoreCase) ? "1" : "");
+            }
             return Parse(raw, out float x) ? x : float.NaN;
         }
+        // A variable copy may carry a texture name, transform or entire
+        // vector. Component destinations still use the scalar route below.
+        bool whole = !target.Contains('[');
+        string? Copy(string key)
+        {
+            string? source = proxy.Get(key);
+            return source?.StartsWith('$') == true && !source.Contains('[') ? Get(source) : null;
+        }
+        if (whole && kind == "equals" && Copy("srcvar1") is { } sourceValue)
+        {
+            values[target] = sourceValue;
+            return true;
+        }
+
         float a = Input("srcvar1", float.NaN), b = Input("srcvar2", float.NaN);
+        if (whole && kind == "lessorequal" && float.IsFinite(a) && float.IsFinite(b) &&
+            Copy(a <= b ? "lessequalvar" : "greatervar") is { } selected)
+        {
+            values[target] = selected;
+            return true;
+        }
         float period = Input("sineperiod", 1);
         if (period == 0) period = 1;
         float min = Input("sinemin"), max = Input("sinemax", 1);
-        float result = kind switch
+        static float Limit(float x, float lo, float hi) => MathF.Min(MathF.Max(lo, hi), MathF.Max(MathF.Min(lo, hi), x));
+        static float Wrap(float x, float lo, float hi)
+        {
+            if (hi <= lo) return lo;
+            float relative = (x - lo) % (hi - lo);
+            return relative + (x < lo ? hi : lo);
+        }
+        float Compute(float a, float b) => kind switch
         {
             "sine" => min + (max - min) * (.5f - .5f * MathF.Sin(MathF.Tau * Input("timeoffset") / period)),
             "linearramp" => Input("initialvalue"),
             "currenttime" or "animatedtexture" => 0,
             "equals" => a, "add" => a + b, "subtract" => a - b, "multiply" => a * b,
-            "divide" when b != 0 => a / b, "abs" => Math.Abs(a), "frac" => a - MathF.Floor(a),
+            "divide" => b == 0 ? a : a / b, "abs" => Math.Abs(a), "frac" => a - MathF.Truncate(a),
             "int" => MathF.Truncate(a),
-            "clamp" => MathF.Min(Input("max", 1), MathF.Max(Input("min"), a)),
+            "exponential" => Limit(Input("scale", 1) * MathF.Exp(a + Input("offset")),
+                Input("minval", float.MinValue), Input("maxval", float.MaxValue)),
+            "wrapminmax" => Wrap(a, Input("minval"), Input("maxval", 1)),
+            "lessorequal" when float.IsFinite(a) && float.IsFinite(b) =>
+                Input(a <= b ? "lessequalvar" : "greatervar", float.NaN),
+            "selectfirstifnonzero" when float.IsFinite(a) => a != 0 ? a : b,
+            "clamp" => Limit(a, Input("min"), Input("max", 1)),
             _ => float.NaN
         };
+        if (whole && kind is "add" or "subtract" or "multiply" or "divide" or "frac" or "int" or "clamp" or "selectfirstifnonzero")
+        {
+            bool IsVector(string key) => Copy(key)?.TrimStart() is { Length: > 0 } v && v[0] is '[' or '{';
+            Vector3 Source(string key, float scalar) => IsVector(key)
+                ? Vector(proxy.Get(key)!, new(float.NaN)) : new(scalar);
+            if (IsVector("srcvar1") || IsVector("srcvar2"))
+            {
+                var x = Source("srcvar1", a);
+                var y = Source("srcvar2", b);
+                var z = kind == "selectfirstifnonzero" ? (x == Vector3.Zero ? y : x) :
+                    new Vector3(Compute(x.X, y.X), Compute(x.Y, y.Y), Compute(x.Z, y.Z));
+                if (!float.IsFinite(z.LengthSquared())) return false;
+                values[target] = FormattableString.Invariant($"[{z.X} {z.Y} {z.Z}]");
+                return true;
+            }
+        }
+        float result = Compute(a, b);
+        if (kind == "texturetransform")
+        {
+            Vector3 Param(string name, Vector3 fallback) => proxy.Get(name) is { } source
+                ? Vector(source, new(float.NaN)) : fallback;
+            Vector3 center = Param("centervar", new(.5f)), scale = Param("scalevar", Vector3.One);
+            Vector3 translate = Param("translatevar", default);
+            float rotation = Input("rotatevar");
+            if (!float.IsFinite(center.X + scale.X + translate.X + rotation)) return false;
+            values[target] = FormattableString.Invariant($"center {center.X} {center.Y} scale {scale.X} {scale.Y} rotate {rotation} translate {translate.X} {translate.Y}");
+            return true;
+        }
         if (kind == "texturescroll")
         {
             float scale = Input("texturescale", 1);
@@ -149,7 +237,7 @@ internal sealed class MaterialParameters
             values[target] = FormattableString.Invariant($"center 0 0 scale {scale} {scale}");
             return true;
         }
-        if (!float.IsFinite(result)) return false;
+        if (!float.IsFinite(result) || Math.Abs(result) > 1e10f) return false;
         string value = result.ToString(CultureInfo.InvariantCulture);
         int start = target.IndexOf('[');
         if (start > 0 && target.EndsWith(']'))

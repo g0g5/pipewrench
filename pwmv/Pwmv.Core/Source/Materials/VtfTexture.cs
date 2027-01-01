@@ -4,15 +4,15 @@ using static System.Buffers.Binary.BinaryPrimitives;
 
 namespace Pwmv.Core.Source.Materials;
 
-// A single animation frame. Keep level zero as a normal inspectable texture.
-// Stack smaller levels vertically in a second texture. Cubes use a 3x2 grid
-// per level in D3D face order. SourceSampling.hlsli addresses the same layout.
-internal sealed record VtfTexture(Texture Top, Texture? Tail, int Flags, int Frames, int Levels)
+// One animation frame. A named environment has six independent image chains
+// in Direct3D face order. The optional seventh sphere face is never uploaded.
+internal sealed record VtfTexture(Texture[] Faces, int Flags, int Frames, int Format)
 {
-    internal bool IsCube => (Flags & 0x4000) != 0;
+    internal Texture Top => Faces[0];
+    internal int Levels => Top.Mips.Count + 1;
+    internal bool IsCube => Faces.Length == 6;
     internal bool HasAlpha => (Flags & 0x3000) != 0;
-    internal Vector4 Sampling => new(Top.Width / (IsCube ? 3 : 1), Top.Height / (IsCube ? 2 : 1),
-        Levels - 1, (Flags & 31) | ((Flags & 0x20000000) != 0 ? 32 : 0) | (IsCube ? 12 : 0));
+    internal bool NormalXY => Format is 22 or 37;
 
     internal static VtfTexture Read(Stream file, int frame, bool srgb, CancellationToken token)
     {
@@ -33,9 +33,9 @@ internal sealed record VtfTexture(Texture Top, Texture? Tail, int Flags, int Fra
         bool cube = (flags & 0x4000) != 0;
         // A start frame of -1 omits the pre-7.5 legacy sphere face.
         int faces = !cube ? 1 : ReadInt16LittleEndian(header[26..]) == -1 ? 6 : 7;
-        int cols = cube ? 3 : 1, rows = cube ? 2 : 1;
+        int faceCount = cube ? 6 : 1;
         if (width == 0 || height == 0 || frames == 0 || levels == 0 ||
-            width * cols > 16384 || height * rows > 16384 || (cube && height != width) ||
+            width > 16384 || height > 16384 || (cube && height != width) ||
             levels > BitOperations.Log2((uint)Math.Max(width, height)) + 1 ||
             size < (minor switch { < 2 => 64, 2 => 65, _ => 80 }) || size > file.Length)
             throw new InvalidDataException("Invalid VTF header, dimensions or mip count.");
@@ -47,7 +47,7 @@ internal sealed record VtfTexture(Texture Top, Texture? Tail, int Flags, int Fra
         }
         long imageBytes = 0;
         Span<long> offsets = stackalloc long[levels];
-        int tailHeight = 0;
+        long decodedBytes = 0;
         int selected = Math.Max(0, frame) % frames;
         for (int level = levels - 1; level >= 0; level--)
         {
@@ -55,34 +55,41 @@ internal sealed record VtfTexture(Texture Top, Texture? Tail, int Flags, int Fra
             long bytes = TextureDecoder.Size(format, w, h);
             offsets[level] = imageBytes + bytes * faces * selected;
             imageBytes += bytes * faces * frames;
-            if (level != 0) tailHeight += rows * h;
+            decodedBytes += 4L * w * h * faceCount;
         }
         long start = ImageOffset(file, header, size, minor, imageBytes);
         if (start + imageBytes > file.Length) throw new InvalidDataException("Truncated VTF image data.");
 
-        int tailWidth = cols * Math.Max(1, width >> 1);
-        if (tailHeight > 16384 || ((long)width * height * cols * rows + (long)tailWidth * tailHeight) * 4 > 512L << 20)
+        if (decodedBytes > 512L << 20)
             throw new InvalidDataException("Decoded VTF exceeds the texture size limit.");
 
         if ((flags & 0x100) != 0) levels = 1;
-        var top = new byte[width * height * cols * rows * 4];
-        var tail = levels == 1 ? null : new byte[tailWidth * tailHeight * 4];
-        int y = 0;
-        for (int level = 0; level < levels; level++)
+        TextureFilter filter = (flags & 1) != 0 ? TextureFilter.Point :
+            (flags & 16) != 0 ? TextureFilter.Anisotropic :
+            levels > 1 || (flags & 2) != 0 ? TextureFilter.Trilinear : TextureFilter.Linear;
+        Texture[] result = new Texture[faceCount];
+        for (int face = 0; face < faceCount; face++)
         {
-            int w = Math.Max(width >> level, 1), h = Math.Max(height >> level, 1);
-            file.Position = start + offsets[level];
-            int stride = level == 0 ? cols * width : tailWidth;
-            var target = level == 0 ? top : tail!;
-            for (int face = 0; face < cols * rows; face++)
+            ReadOnlyMemory<byte> Decode(int level, long offset)
             {
-                int first = (y + face / cols * h) * stride + face % cols * w;
-                TextureDecoder.Read(file, format, w, h, target.AsSpan(first * 4), stride, token);
+                token.ThrowIfCancellationRequested();
+                int w = Math.Max(1, width >> level), h = Math.Max(1, height >> level);
+                file.Position = start + offset + (long)face * TextureDecoder.Size(format, w, h);
+                var pixels = new byte[w * h * 4];
+                TextureDecoder.Read(file, format, w, h, pixels, w, token);
+                return pixels;
             }
-            if (level > 0) y += h * rows;
+
+            var mips = new ReadOnlyMemory<byte>[levels - 1];
+            for (int i = 1; i < levels; i++) mips[i - 1] = Decode(i, offsets[i]);
+            result[face] = new(width, height, Decode(0, offsets[0]), srgb)
+            {
+                Mips = mips, Filter = filter,
+                ClampU = cube || (flags & 0x20000004) != 0,
+                ClampV = cube || (flags & 0x20000008) != 0
+            };
         }
-        return new(new(width * cols, height * rows, top, srgb),
-            tail == null ? null : new(tailWidth, tailHeight, tail, srgb), flags, frames, levels);
+        return new(result, flags, frames, format);
     }
 
     private static long ImageOffset(Stream file, ReadOnlySpan<byte> header, int size, int minor, long imageBytes)

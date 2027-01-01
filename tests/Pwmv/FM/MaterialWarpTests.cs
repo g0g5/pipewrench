@@ -257,18 +257,22 @@ public sealed class MaterialWarpTests
         Assert.Equal(control.Rgba.Span, detailed.Rgba.Span);
     }
 
-    [Fact]
-    public void UnlitDetailModeZeroUsesLinearDoubleModulation()
+    [Theory]
+    [InlineData("UnlitGeneric")]
+    [InlineData("VertexLitGeneric")]
+    public void DetailModeZeroUsesTheShaderSpecificModelPath(string shader)
     {
         using var scene = new MaterialFixture();
         scene.Texture("detail", Vtf.Solid(0, 128, 255));
-        scene.Card("paper", Vtf.Solid(160, 96, 32), "$detail ink/detail $detailblendfactor 1");
+        scene.Card("paper", Vtf.Solid(160, 96, 32), "$detail ink/detail $detailblendfactor 1", shader);
         var material = scene.Resolve("paper");
         Assert.Empty(material.Warnings);
         using var warp = Warp();
-        var pixels = Render(warp, Crate, Quad(material));
-        // Mode 0 multiplies linear base RGB by (0, 256/255, 2).
-        pixels.Expect(64, 48, 0x006000 | (Shaded(2) & 255));
+        var pixels = Render(warp, Crate with { Color = new(.7f) }, Quad(material));
+        // Both HLMVs preserve the unlit base regardless of the model flag.
+        // On the lit path unit irradiance isolates the (0, 256/255, 2) multiplier.
+        uint modulated = 0x006000 | (Shaded(2) & 255);
+        pixels.Expect(64, 48, shader == "UnlitGeneric" ? 0xa06020u : modulated);
     }
 
     [Fact]

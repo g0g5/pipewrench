@@ -62,9 +62,11 @@ internal sealed class SourceMaterialResolver : ISourceMaterials
 
     public IReadOnlyList<SourceTextureInfo> Describe(Material material) => resolver.Describe(material);
 
-    // Per-draw hook for pose-dependent programs (e.g. eyeball projection).
-    public Material Bind(SourceGeometry.Mesh mesh, ModelState state, Pose pose, CancellationToken token) =>
-        Resolve(mesh.SkinRef, state, token);
+    public Material Bind(SourceGeometry.Mesh mesh, ModelState state, Pose pose, CancellationToken token)
+    {
+        var material = Resolve(mesh.SkinRef, state, token);
+        return material.Program == "source_face" ? FaceSurface.Bind(material, mdl, mesh, pose) : material;
+    }
 
     // Non-owning view. Record actual hits, not unsuccessful search-directory probes.
     private sealed class MaterialInputs(IResourceSet source) : IResourceSet

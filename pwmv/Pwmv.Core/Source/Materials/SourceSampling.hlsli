@@ -1,113 +1,117 @@
 #ifndef PWMV_SOURCE_SAMPLING
 #define PWMV_SOURCE_SAMPLING
 
-// The shared renderer accepts individual RGBA8 images. A VtfTexture uses
-// one for mip zero and optionally one for the vertically stacked mip tail.
-// info.xy = per-face dimensions, z = last mip, w = packed sampler flags.
-// Load performs the view's sRGB conversion before interpolation.
-float4 FetchTexel(Texture2D image, int2 cell, int2 origin, int2 size, uint flags)
+// The renderer supplies SRGB views and independently filtered authored mips.
+// VTF border mode needs transparent black outside the clamped texel centres.
+float4 SampleMap(Texture2D tex, SamplerState state, float2 uv, uint slot, float4 sampling)
 {
-    bool outside = (flags & 32) && (any(cell < 0) || any(cell >= size));
-    int2 wrapped = cell;
-    if (cell.x < 0) wrapped.x += size.x;
-    if (cell.y < 0) wrapped.y += size.y;
-    if (cell.x >= size.x) wrapped.x -= size.x;
-    if (cell.y >= size.y) wrapped.y -= size.y;
-    if (flags & 4) wrapped.x = clamp(cell.x, 0, size.x - 1);
-    if (flags & 8) wrapped.y = clamp(cell.y, 0, size.y - 1);
-    return outside ? 0 : image.Load(int3(origin + wrapped, 0));
+    float4 color = tex.Sample(state, uv);
+    uint bit = 1u << slot;
+    if ((uint)sampling.x & bit)
+    {
+        bool pointMode = ((uint)sampling.y & bit) != 0;
+        uint w, h, levels;
+        tex.GetDimensions(0, w, h, levels);
+        float lod = clamp(tex.CalculateLevelOfDetail(state, uv), 0, levels - 1);
+        float2 distance = min(uv, 1 - uv);
+        float2 size = max(floor(float2(w, h) * exp2(-floor(lod))), 1);
+        float2 a = saturate(.5 + distance * size);
+        float2 b = saturate(.5 + distance * max(floor(size * .5), 1));
+        float inside = all(uv >= 0) && all(uv < 1) ? 1 : 0;
+        color *= pointMode ? inside : lerp(a.x * a.y, b.x * b.y, frac(lod));
+    }
+    return color;
 }
 
-float4 ReadLevel(Texture2D image, float2 uv, float4 info, int level, int face, int row)
+float3 UnitOr(float3 v, float3 fallback)
 {
-    uint flags = (uint)info.w;
-    int2 size = max(int2(info.xy) >> level, 1);
-    int2 origin = int2(0, row);
-    if (face >= 0)
-    {
-        origin.y *= 2;
-        origin += int2(face < 3 ? face : face - 3, face < 3 ? 0 : 1) * size;
-    }
-    if (flags & 32) uv = clamp(uv, -1, 2);
-    else
-    {
-        uv.x = flags & 4 ? saturate(uv.x) : frac(uv.x);
-        uv.y = flags & 8 ? saturate(uv.y) : frac(uv.y);
-    }
-    float2 at = uv * size - ((flags & 1) ? 0 : .5);
-    int2 cell = int2(floor(at));
-    float2 t = flags & 1 ? 0 : frac(at);
-    float4 a = FetchTexel(image, cell, origin, size, flags);
-    float4 b = FetchTexel(image, cell + int2(1,0), origin, size, flags);
-    float4 c = FetchTexel(image, cell + int2(0,1), origin, size, flags);
-    float4 d = FetchTexel(image, cell + 1, origin, size, flags);
-    return lerp(lerp(a, b, t.x), lerp(c, d, t.x), t.y);
+    float d = dot(v, v);
+    return d > 1e-12 ? v * rsqrt(d) : fallback;
 }
 
-float4 Filtered(Texture2D top, Texture2D tail, float2 uv, float4 info, float lod, int face)
+float3 MappedNormal(PixelInput p, float3 encoded, float mode)
 {
-    float l = clamp(lod, 0, info.z);
-    if ((uint)info.w & 1) l = floor(l + .5);
-    int level = (int)l;
-    int row = 0;
-    for (int j = 1; j < level; ++j) row += max((int)info.y >> j, 1);
-    float4 src;
-    if (level == 0) src = ReadLevel(top, uv, info, 0, face, 0);
-    else src = ReadLevel(tail, uv, info, level, face, row);
-    if (l > level)
-    {
-        if (level > 0) row += max((int)info.y >> level, 1);
-        src = lerp(src, ReadLevel(tail, uv, info, level + 1, face, row), frac(l));
-    }
-    return src;
+    float3 n = UnitOr(p.Normal, float3(1,0,0));
+    if (!mode) return n;
+    float3 m = encoded * 2 - 1;
+    if (mode == 2) m.z = sqrt(saturate(1 - dot(m.xy, m.xy)));
+    float3 t = UnitOr(p.Tangent.xyz, 0);
+    float3 b = p.Tangent.w * cross(n, t);
+    return UnitOr(m.x * t + m.y * b + m.z * n, n);
 }
 
-float4 SampleVtf(Texture2D top, Texture2D tail, float2 uv, float4 info)
+float3 Lambert(float3 n, float useHalf)
 {
-    float2 dx = ddx(uv), dy = ddy(uv);
-    float a = length(dx * info.xy), b = length(dy * info.xy);
-    float major = max(a, b);
-    // The fitted PC preview uses trilinear filtering by default. Anisotropic
-    // maps additionally integrate along the longer screen-space derivative.
-    float4 result = 0;
-    if (((uint)info.w & 17) == 16 && major > 1)
-    {
-        float minor = max(1, min(a,b));
-        int taps = (int)min(8, ceil(major / minor));
-        float lod = log2(max(minor, major / taps));
-        float2 stepUv = (a > b ? dx : dy) / taps;
-        float4 sum = 0;
-        [loop] for (int j = 0; j < taps; ++j)
-            sum += Filtered(top, tail, uv + (j + .5 - .5*taps) * stepUv, info, lod, -1);
-        result = sum / taps;
-    }
-    else result = Filtered(top, tail, uv, info, log2(max(1, major)), -1);
-    return result;
+    float cosine = dot(n, LightDirection);
+    float h = .5 * (1 + cosine);
+    return LightColor * (useHalf ? h * h : saturate(cosine));
 }
 
-// Project a model-space reflection onto the D3D cube axes. Compute the
-// footprint in direction space to avoid mip spikes at face boundaries.
-float3 SampleVtfCube(Texture2D top, Texture2D tail, float3 r, float4 info)
+Texture2D EnvPX : register(t9);
+Texture2D EnvNX : register(t10);
+Texture2D EnvPY : register(t11);
+Texture2D EnvNY : register(t12);
+Texture2D EnvPZ : register(t13);
+Texture2D EnvNZ : register(t14);
+SamplerState FaceFilter : register(s9);
+
+// Use the derivatives of the projected ray on the selected face, avoiding
+// discontinuous derivatives of the face index at cube seams.
+float3 ReadCube(float3 ray, float kind)
 {
-    float3 mag = abs(r);
-    int face;
-    float2 uv;
-    if (mag.x >= max(mag.y, mag.z))
+    if (!kind) return 0;
+    if ((kind == 1 || kind == 3) && HasEnvironment)
+        return Environment.Sample(EnvironmentSampler, ray).rgb;
+    if (kind == 1)
     {
-        face = r.x >= 0 ? 0 : 1;
-        uv = float2(r.x >= 0 ? -r.z : r.z, -r.y) / mag.x;
+        // A fixed six-face LDR preview when the game has no viewer cube.
+        float3 size = abs(ray);
+        if (size.x >= max(size.y, size.z))
+            return ray.x > 0 ? float3(.26,.28,.32) : float3(.15,.16,.19);
+        if (size.y >= size.z)
+            return ray.y > 0 ? float3(.21,.22,.23) : float3(.19,.20,.22);
+        return ray.z > 0 ? float3(.46,.51,.60) : float3(.07,.06,.05);
     }
-    else if (mag.y >= mag.z)
+
+    float3 d = abs(ray);
+    float3 axis, u, v;
+    bool x = d.x >= max(d.y, d.z);
+    bool y = !x && d.y >= d.z;
+    if (x)
     {
-        face = r.y >= 0 ? 2 : 3;
-        uv = float2(r.x, r.y >= 0 ? r.z : -r.z) / mag.y;
+        axis = float3(sign(ray.x),0,0);
+        u = float3(0,0,-axis.x);
+        v = float3(0,-1,0);
+    }
+    else if (y)
+    {
+        axis = float3(0,sign(ray.y),0);
+        u = float3(1,0,0);
+        v = float3(0,0,axis.y);
     }
     else
     {
-        face = r.z >= 0 ? 4 : 5;
-        uv = float2(r.z >= 0 ? r.x : -r.x, -r.y) / mag.z;
+        axis = float3(0,0,sign(ray.z));
+        u = float3(axis.z,0,0);
+        v = float3(0,-1,0);
     }
-    float footprint = max(length(ddx(r)), length(ddy(r))) * .5 * info.x;
-    return Filtered(top, tail, uv * .5 + .5, info, log2(max(1, footprint)), face).rgb;
+
+    float denom = max(dot(axis, ray), 1e-6);
+    float2 face = float2(dot(ray, u), dot(ray, v)) / denom;
+    float2 uv = .5 * (1 + face);
+    float2x3 jacobian = float2x3(u - axis * face.x, v - axis * face.y) * (.5 / denom);
+    float2 dx = mul(jacobian, ddx(ray)), dy = mul(jacobian, ddy(ray));
+    if (x)
+    {
+        if (ray.x > 0) return EnvPX.SampleGrad(FaceFilter, uv, dx, dy).rgb;
+        return EnvNX.SampleGrad(FaceFilter, uv, dx, dy).rgb;
+    }
+    if (y)
+    {
+        if (ray.y > 0) return EnvPY.SampleGrad(FaceFilter, uv, dx, dy).rgb;
+        return EnvNY.SampleGrad(FaceFilter, uv, dx, dy).rgb;
+    }
+    if (ray.z > 0) return EnvPZ.SampleGrad(FaceFilter, uv, dx, dy).rgb;
+    return EnvNZ.SampleGrad(FaceFilter, uv, dx, dy).rgb;
 }
 #endif

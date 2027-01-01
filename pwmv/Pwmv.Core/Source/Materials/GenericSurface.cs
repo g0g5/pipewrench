@@ -5,98 +5,139 @@ using static Pwmv.Core.Source.Materials.MaterialParameters;
 
 namespace Pwmv.Core.Source.Materials;
 
-internal sealed class GenericSurface(VtfTexture? albedo, bool unlit)
+internal sealed class GenericSurface(bool unlit, bool mp)
 {
-    internal VtfTexture? Detail, Mask, Cube;
-    internal int DetailMode;
-    internal bool UsePreview;
+    internal VtfTexture? Detail, Mask, Cube, Bump, GlowMask, Exponent, Warp, SpecWarp, Baked;
+    internal int DetailMode, Tree;
+    internal bool UsePreview, Phong, BasePhong;
 
-    // Fixed pairs of SRVs for level zero and the remaining levels. Empty
-    // interior slots need a placeholder, trailing unused slots need none.
-    private static readonly Texture Empty = new(1, 1, new byte[4], false);
-    // Fixed LDR studio cube, in +X, -X, +Y, -Y, +Z, -Z order. A supplied
-    // scene environment overrides this preview for env_cubemap.
-    private static readonly VtfTexture Preview = new(
-        new(3, 2, new byte[]
-        {
-            140, 144, 153, 255, 108, 112, 121, 255, 126, 128, 132, 255,
-            121, 123, 128, 255, 181, 190, 204, 255,  75,  69,  63, 255
-        }, true), null, 0x4000, 1, 1);
-
-    private VtfTexture? Environment => UsePreview ? Preview : Cube;
-
-    private IReadOnlyList<Texture> Textures()
-    {
-        List<Texture> slots = [];
-        void Bind(int index, VtfTexture? image)
-        {
-            if (image == null) return;
-            while (slots.Count < index) slots.Add(Empty);
-            slots.Add(image.Top);
-            if (image.Tail != null) slots.Add(image.Tail);
-        }
-        Bind(0, albedo);
-        Bind(2, Detail);
-        Bind(4, Mask);
-        Bind(6, Environment);
-        return slots;
-    }
-
-    private static float Bit(bool value) => value ? 1 : 0;
-
-    internal Material Build(int index, string name, string shader, MaterialParameters p)
+    internal Material Build(int index, string name, string shader, MaterialParameters p, VtfTexture? albedo)
     {
         var transform = p.Transform("$basetexturetransform", Matrix3x2.Identity);
-        var detailTransform = unlit
-            ? p.Transform("$detailtexturetransform", transform) * Matrix3x2.CreateScale(p.Number("$detailscale", 4))
-            : transform;
-        var maskTransform = unlit ? p.Transform("$envmapmasktransform", transform) : transform;
+        var detailTransform = p.Transform("$detailtexturetransform", transform) *
+            Matrix3x2.CreateScale(p.Number("$detailscale", 4));
+        var maskTransform = p.Transform("$envmapmasktransform", transform);
+        var bumpTransform = unlit ? transform : p.Transform("$bumptransform", transform);
         Vector3 color = Linear(p.Vector("$color", Vector3.One) * p.Vector("$color2", Vector3.One));
         float alpha = Math.Clamp(p.Number("$alpha", 1), 0, 1);
         bool vertexAlpha = p.Flag("$vertexalpha");
         bool vertexColor = p.Flag("$vertexcolor");
-        bool hasEnv = UsePreview || Cube != null;
-        bool baseMask = unlit && p.Flag("$basealphaenvmapmask") && hasEnv && Mask == null && albedo is { HasAlpha: true };
+
+        // In both HLMV model passes without a flashlight, Unlit modes 0 and 1
+        // leave the base image unchanged. Still resolve and inspect the map.
+        float amount = p.Number("$detailblendfactor", 1);
+        bool layer = Detail != null && Tree == 0 && !(unlit && DetailMode is 0 or 1);
         bool tintByAlpha = !unlit && p.Flag("$blendtintbybasealpha");
-        bool cut = p.Flag("$alphatest") && !baseMask && !tintByAlpha;
+        bool useFresnel = !unlit && p.Flag("$selfillumfresnel");
+        bool glow = !unlit && p.Flag("$selfillum") &&
+            (albedo is { HasAlpha: true } || GlowMask != null || useFresnel);
+        if (Phong && glow) tintByAlpha = false;
+        else if (tintByAlpha) glow = false;
+        // Skin combines detail and Fresnel. Only ordinary bump excludes detail.
+        bool fresnel = useFresnel && glow && (Phong || (Bump != null && !layer));
+        bool normalMask = !unlit && p.Flag("$normalmapalphaenvmapmask") && Bump != null && (!fresnel || Phong);
+        bool baseMask = p.Flag("$basealphaenvmapmask") && !normalMask && !tintByAlpha && !Phong;
+        bool separateMask = Mask != null && !normalMask && !Phong;
+        bool environment = (UsePreview || Cube != null) &&
+            (Bump == null || !(baseMask || separateMask));
+        baseMask &= !separateMask && environment && albedo is { HasAlpha: true };
+        bool maskGlow = !unlit && p.Flag("$selfillum_envmapmask_alpha") && separateMask && !glow && environment;
+
+        // A single owner for base alpha. In particular alpha used for
+        // illumination, tint or an inverse reflection mask can't punch holes.
+        bool alphaAvailable = !(baseMask || tintByAlpha || glow || (Phong && BasePhong));
+        bool cut = p.Flag("$alphatest") && alphaAvailable;
         float cutoff = p.Number("$alphatestreference");
         cutoff = cut ? cutoff > 0 ? cutoff : .5f : 0;
         bool additive = p.Flag("$additive");
         bool translucent = p.Flag("$translucent");
         bool blend = alpha < 1 || vertexAlpha ||
-            (translucent && !cut && !baseMask && !tintByAlpha && albedo is { HasAlpha: true }) ||
-            (DetailMode is 3 or 8 or 9 && Detail is { HasAlpha: true } && translucent);
+            (translucent && !cut && alphaAvailable && albedo is { HasAlpha: true }) ||
+            (layer && DetailMode is 3 or 8 or 9 && Detail is { HasAlpha: true } && translucent);
         BlendMode mode = additive ? BlendMode.Additive : blend ? BlendMode.Alpha :
             cut ? BlendMode.Masked : BlendMode.Opaque;
-        bool textureAlpha = !baseMask && !tintByAlpha && (cut || blend);
         bool noCull = p.Flag("$nocull");
 
-        // MP HLMV's UnlitGeneric mode 0 control is unchanged when no factor
-        // is supplied. Explicit strengths and the other modes remain independent.
-        float detailAmount = unlit ? p.Number("$detailblendfactor", DetailMode == 0 ? 0 : 1) : 1;
+        var slots = new TextureSlots();
+        slots.Set(0, albedo);
+        slots.Set(1, Detail);
+        slots.Set(2, Mask);
+        slots.Set(3, Bump);
+        slots.Set(4, GlowMask);
+        slots.Set(5, Exponent);
+        slots.Set(6, Warp);
+        slots.Set(7, SpecWarp);
+        slots.Set(8, Baked);
+        slots.Set(9, Cube);
+        var envTint = p.Vector("$envmaptint", Vector3.One);
+        bool warp = Warp != null && (!fresnel || Phong);
+        bool pixelLight = Bump != null || warp || Phong;
+        if (Baked != null && pixelLight) p.Unsupported.Add("$lightmap");
 
-        // Match b2 in SourceGeneric.hlsli. Keep UV transforms in two rows of
-        // coefficients for dot(float3(uv, 1), row.xyz).
+        // Constant order mirrors b2 in SourceGeneric.hlsli.
         Vector4[] data =
         [
-            albedo?.Sampling ?? default, Detail?.Sampling ?? default, Mask?.Sampling ?? default, Environment?.Sampling ?? default,
-            U(transform), V(transform), U(detailTransform), V(detailTransform), U(maskTransform), V(maskTransform),
+            slots.Sampling, U(transform), V(transform), U(detailTransform), V(detailTransform),
+            U(maskTransform), V(maskTransform), U(bumpTransform), V(bumpTransform),
             new(Bit(!unlit && p.Flag("$halflambert")), Bit(!unlit && p.Flag("$ambientonly")),
-                // The lit blend state can use the flag without reading vertex alpha.
                 Bit(unlit && vertexColor), Bit(unlit && vertexAlpha)),
-            new(Bit(textureAlpha), Bit(tintByAlpha), unlit ? 0 : p.Number("$blendtintcoloroverbase"),
-                Bit(unlit && p.Flag("$linearwrite"))),
-            new(Detail == null ? -1 : DetailMode, detailAmount,
-                Bit(baseMask), Bit(UsePreview)),
-            new(unlit ? Linear(p.Vector("$detailtint", Vector3.One)) : Vector3.One, 0),
-            new(unlit ? Linear(p.Vector("$envmaptint", Vector3.One)) : Vector3.One,
-                unlit ? p.Number("$envmapcontrast") : 0),
-            new(unlit ? p.Vector("$envmapsaturation", Vector3.One) : Vector3.One, 0)
+            new(Bit(alphaAvailable && (cut || blend)), Bit(tintByAlpha),
+                unlit ? 0 : p.Number("$blendtintcoloroverbase"), Bit(unlit && p.Flag("$linearwrite"))),
+            new(layer ? DetailMode : -1, amount, Bit(pixelLight), Bit(Baked != null && !pixelLight)),
+            new(Linear(p.Vector("$detailtint", Vector3.One)), Bit(warp)),
+            new(Phong ? envTint : Linear(envTint), p.Number("$envmapcontrast")),
+            new(p.Vector("$envmapsaturation", Vector3.One), environment ? TextureSlots.Environment(UsePreview, Cube) : 0),
+            new(Bit(baseMask), Bit(separateMask), Bit(normalMask), Bump == null ? 0 : Bump.NormalXY ? 2 : 1),
+            new(unlit ? Vector3.One : p.Vector("$selfillumtint", Vector3.One),
+                maskGlow ? 3 : !glow ? 0 : GlowMask != null && (Bump == null || Phong) ? 2 : 1),
+            new(unlit ? default : p.Vector("$selfillumfresnelminmaxexp", new(0, 1, 1)), Bit(fresnel)),
+            .. Specular(p, !layer && !glow && !tintByAlpha && (BasePhong || albedo is { HasAlpha: false })),
+            .. Wind(p)
         ];
-        // A missing base still requires normal parameter classification for inspection.
         if (albedo == null) return Neutral(index, name, shader);
         return new(index, name, shader, unlit ? "source_unlit" : "source_lit", mode, noCull,
-            cutoff, new Vector4(color, alpha), Textures(), MemoryMarshal.AsBytes(data.AsSpan()).ToArray(), [], [], []);
+            cutoff, new Vector4(color, alpha), slots.Images, MemoryMarshal.AsBytes(data.AsSpan()).ToArray(), [], [], []);
+    }
+
+    private Vector4[] Specular(MaterialParameters p, bool allowFastPath)
+    {
+        if (!Phong) return new Vector4[5];
+        var tint = p.Vector("$phongtint", Vector3.One);
+        bool albedo = p.Flag("$phongalbedotint") && Exponent != null;
+        if (tint == Vector3.Zero) tint = albedo ? -Vector3.One : Vector3.One;
+        bool rim = p.Flag("$rimlight");
+        bool fast = allowFastPath && Bump == null && Exponent == null && SpecWarp == null && !rim;
+        return
+        [
+            new(1, Bit(BasePhong || fast), Bit(SpecWarp != null), Bit(Exponent != null)),
+            new(p.Vector("$phongfresnelranges", new(0, .5f, 1)), p.Number("$phongboost", 1)),
+            new(tint, p.Number("$phongexponent")),
+            new(mp ? p.Number("$phongexponentfactor") : 0, Bit(p.Flag("$invertphongmask")),
+                p.Number("$envmapfresnel"), Bit(rim)),
+            new(Math.Max(1, p.Number("$rimlightexponent", 4)), p.Number("$rimlightboost", 1),
+                Bit(p.Flag("$rimmask") && Exponent != null), Bit(fast))
+        ];
+    }
+
+    private Vector4[] Wind(MaterialParameters p)
+    {
+        if (Tree == 0) return new Vector4[3];
+        // At fixed time zero with the model root at the origin the trunk
+        // and branch oscillators have zero phase, independent of speed.
+        p.Number("$treeswayspeed", 1);
+        p.Number("$treeswayspeedhighwindmultiplier", 2);
+        p.Number("$treeswayscrumblespeed", 5);
+        p.Number("$treeswayspeedlerpstart", 3);
+        p.Number("$treeswayspeedlerpend", 6);
+        return
+        [
+            new(Tree, p.Flag("$treeswaystatic") ? .5f : 0, p.Number("$treeswaystrength", 10),
+                p.Number("$treeswayfalloffexp", 1.5f)),
+            new(p.Number("$treeswayheight", 1000), p.Number("$treeswaystartheight", .1f),
+                p.Number("$treeswayradius", 300), p.Number("$treeswaystartradius", .2f)),
+            new(p.Number("$treeswayscrumblefrequency", 12), p.Number("$treeswayscrumblestrength", 10),
+                p.Number("$treeswayscrumblefalloffexp", 1), 0)
+        ];
     }
 
     internal static Material Neutral(int index, string name, string shader) =>

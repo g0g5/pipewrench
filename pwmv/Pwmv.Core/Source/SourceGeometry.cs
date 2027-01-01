@@ -116,19 +116,20 @@ internal sealed class SourceGeometry
         {
             token.ThrowIfCancellationRequested();
             var material = materials.Bind(mesh, state, pose, token);
+            bool packed = state.Mode == "textured" && material.Program == "source_lit";
             Vertex[] output = new Vertex[mesh.RawVertices.Length];
             for (int i = 0; i < output.Length; i++)
             {
                 if ((i & 2047) == 0) token.ThrowIfCancellationRequested();
                 int raw = mesh.RawVertices[i];
-                output[i] = Skin(vertices.theVertexes[raw], vertices.theTangents[raw], transforms);
+                output[i] = Skin(vertices.theVertexes[raw], vertices.theTangents[raw], transforms, packed);
             }
             result.Add(new(output, mesh.Indices, material));
         }
         return result;
     }
 
-    private static Vertex Skin(SourceVertex vertex, SourceVector4D tangent, Matrix4x4[] transforms)
+    private static Vertex Skin(SourceVertex vertex, SourceVector4D tangent, Matrix4x4[] transforms, bool packed)
     {
         var weights = vertex.boneWeight;
         var skin = transforms[weights.bone[0]] * weights.weight[0];
@@ -137,6 +138,11 @@ internal sealed class SourceGeometry
         Vector3 p = new((float)vertex.positionX, (float)vertex.positionY, (float)vertex.positionZ);
         Vector3 n = new((float)vertex.normalX, (float)vertex.normalY, (float)vertex.normalZ);
         Vector3 t = new((float)tangent.x, (float)tangent.y, (float)tangent.z);
+        if (packed)
+        {
+            n = Materials.SourceVertexEncoding.Direction(n);
+            t = Materials.SourceVertexEncoding.Direction(t, (float)tangent.w);
+        }
         p = Vector3.Transform(p, skin);
         n = Direction(n, skin);
         t = Direction(t, skin);

@@ -11,11 +11,11 @@ internal sealed class SourceMaterials(IResourceSet resources, string baseline)
 {
     private readonly Dictionary<(int, string, string), Material> materials = [];
     private readonly Dictionary<(string, int, bool), VtfTexture> images = [];
-    private readonly Dictionary<Material, SourceTextureInfo[]> metadata = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<IReadOnlyList<Texture>, SourceTextureInfo[]> metadata = new(ReferenceEqualityComparer.Instance);
 
-    // Expose the source assets, not the implementation's GPU atlases or padding.
+    // Pose-dependent draws share the original texture list and its inspect rows.
     internal IReadOnlyList<SourceTextureInfo> Describe(Material material) =>
-        metadata.TryGetValue(material, out var info) ? info : [];
+        metadata.TryGetValue(material.Textures, out var info) ? info : [];
 
     internal Material Resolve(int index, string name, IReadOnlyList<string> directories, CancellationToken token)
     {
@@ -26,7 +26,7 @@ internal sealed class SourceMaterials(IResourceSet resources, string baseline)
         Material result = binding.Resolve(index, name, directories);
         token.ThrowIfCancellationRequested();
         materials.Add(key, result);
-        metadata.Add(result, binding.Textures.Distinct().ToArray());
+        if (result.Textures.Count > 0) metadata.Add(result.Textures, binding.Textures.Distinct().ToArray());
         return result;
     }
 
@@ -61,17 +61,16 @@ internal sealed class SourceMaterials(IResourceSet resources, string baseline)
                 shader = doc.Key;
                 parameters = new(doc);
                 bool unlit = doc.Is("UnlitGeneric");
-                bool standard = unlit || doc.Is("VertexLitGeneric") || doc.Is("Teeth") ||
-                    doc.Is("Eyes") || doc.Is("EyeRefract") || doc.Is("Refract");
-
+                if (doc.Is("Eyes") || doc.Is("EyeRefract") || doc.Is("Teeth"))
+                    return Face(index, name, doc);
                 var albedo = Map("$basetexture", "$frame", !unlit || !parameters.Flag("$gammacolorread"));
                 if (albedo == null && problems.Count == 0) problems.Add("No base texture specified.");
-                if (!standard)
+                if (!unlit && !doc.Is("VertexLitGeneric") && !doc.Is("Refract"))
                 {
                     problems.Add($"Unsupported shader '{shader}'.");
                     return Fallback(index, name, string.Join(" ", problems), albedo);
                 }
-                if (!unlit && !doc.Is("VertexLitGeneric")) parameters.Unsupported.Add(shader);
+                if (doc.Is("Refract")) parameters.Unsupported.Add(shader);
                 return Standard(index, name, albedo, unlit);
             }
             catch (Exception ex) when (AssetError(ex))
@@ -118,15 +117,15 @@ internal sealed class SourceMaterials(IResourceSet resources, string baseline)
             }
             if (image.IsCube != cube)
                 throw new InvalidDataException($"Invalid texture type for '{path}'.");
-            Textures.Add(new(path, image.Top.Width / (cube ? 3 : 1), image.Top.Height / (cube ? 2 : 1),
+            Textures.Add(new(path, image.Top.Width, image.Top.Height,
                 image.Flags, image.Frames, image.Levels, image.Top.Srgb, cube));
             return image;
         }
 
-        private VtfTexture? Map(string key, string frameKey, bool srgb, bool cube = false, bool bind = true)
+        private VtfTexture? Map(string key, string? frameKey, bool srgb, bool cube = false, bool bind = true)
         {
             string? path = parameters.Get(key);
-            int frame = (int)parameters.Number(frameKey);
+            int frame = frameKey == null ? 0 : (int)parameters.Number(frameKey);
             if (string.IsNullOrWhiteSpace(path)) return null;
             try
             {
@@ -143,50 +142,129 @@ internal sealed class SourceMaterials(IResourceSet resources, string baseline)
             }
         }
 
+        private VtfTexture? Environment(bool bind, out bool preview)
+        {
+            preview = parameters.Get("$envmap")?.Trim().Equals("env_cubemap",
+                StringComparison.OrdinalIgnoreCase) == true;
+            if (!preview) return Map("$envmap", "$envmapframe", true, cube: true, bind: bind);
+            parameters.Get("$envmapframe");
+            // Prefer the viewer's own studio environment from mounted content.
+            // No map dependency is required and a scene override still wins.
+            const string studio = "materials/hlmv/cubemap.vtf";
+            try
+            {
+                if (bind && resources.Find(studio, token) != null)
+                    return Load(studio, 0, true, true);
+            }
+            catch (Exception ex) when (AssetError(ex)) { problems.Add(ex.Message); }
+            return null;
+        }
+
         private Material Standard(int index, string name, VtfTexture? albedo, bool unlit)
         {
             var p = parameters;
-            var surface = new GenericSurface(albedo, unlit);
-            if (unlit)
+            bool bind = albedo != null;
+            bool mp = !unlit && baseline.Equals("sdk2013mp", StringComparison.OrdinalIgnoreCase);
+            var surface = new GenericSurface(unlit, mp);
+            if (!unlit)
             {
-                int mode = (int)p.Number("$detailblendmode");
-                if (mode is < 0 or > 9)
-                    p.Unsupported.Add("$detailblendmode");
-                else
+                surface.Bump = Map("$bumpmap", "$bumpframe", false, bind: bind);
+                if (bind && p.Get("$bumpmap") is { Length: > 0 } && surface.Bump == null)
+                    p.Unsupported.Add("$bumpmap");
+                if (surface.Bump != null && p.Get("$albedo") is { Length: > 0 })
                 {
-                    surface.Detail = Map("$detail", "$detailframe", mode != 0, bind: albedo != null);
-                    surface.DetailMode = mode;
+                    if (Map("$albedo", "$frame", true) is { } alternative)
+                    {
+                        albedo = alternative;
+                        // The replacement, not the disabled base image, occupies t0.
+                        Textures[0] = Textures[^1];
+                        Textures.RemoveAt(Textures.Count - 1);
+                    }
                 }
-                if (p.Get("$envmap") is { Length: > 0 } env)
+                surface.Warp = Map("$lightwarptexture", null, false, bind: bind);
+                surface.BasePhong = p.Flag("$basemapalphaphongmask");
+                if (p.Flag("$phong"))
                 {
-                    surface.UsePreview = env.Equals("env_cubemap", StringComparison.OrdinalIgnoreCase);
-                    if (surface.UsePreview) p.Get("$envmapframe");
-                    else surface.Cube = Map("$envmap", "$envmapframe", true, cube: true, bind: albedo != null);
+                    surface.Phong = surface.Bump != null || surface.BasePhong || surface.Warp != null;
+                    if (!surface.Phong) p.Unsupported.Add("$phong");
+                    surface.Exponent = Map("$phongexponenttexture", null, false, bind: bind && surface.Phong);
+                    surface.SpecWarp = Map("$phongwarptexture", null, false, bind: bind && surface.Phong);
                 }
-                surface.Mask = Map("$envmapmask", "$envmapmaskframe", false,
-                    bind: albedo != null && (surface.UsePreview || surface.Cube != null));
+                surface.GlowMask = Map("$selfillummask", null, false, bind: bind);
+                if (mp)
+                {
+                    surface.Baked = Map("$lightmap", null, false, bind: bind);
+                    surface.Tree = (int)p.Number("$treesway");
+                    if (surface.Tree is < 0 or > 2)
+                    {
+                        p.Unsupported.Add("$treesway");
+                        surface.Tree = 0;
+                    }
+                }
             }
 
-            var material = surface.Build(index, name, shader, p);
+            int mode = (int)p.Number("$detailblendmode");
+            int maxMode = surface.Phong || surface.Bump != null ? 6 : 9;
+            if (mode < 0 || mode > maxMode)
+                p.Unsupported.Add("$detailblendmode");
+            else
+            {
+                surface.Detail = Map("$detail", "$detailframe", mode != 0, bind: bind);
+                surface.DetailMode = mode;
+            }
+            surface.Cube = Environment(bind, out surface.UsePreview);
+            surface.Mask = Map("$envmapmask", "$envmapmaskframe", false,
+                bind: bind && (surface.UsePreview || surface.Cube != null));
+            return Report(surface.Build(index, name, shader, p, albedo), albedo == null);
+        }
+
+        private Material Face(int index, string name, VmtEntry doc)
+        {
+            bool refract = doc.Is("EyeRefract"), teeth = doc.Is("Teeth");
+            var primary = refract ? Map("$iris", "$irisframe", true) : Map("$basetexture", "$frame", true);
+            bool bind = primary != null;
+            if (!bind && problems.Count == 0) problems.Add(refract ? "No iris specified." : "No base texture specified.");
+            var face = new FaceSurface();
+            if (teeth)
+                face.Bump = Map("$bumpmap", "$bumpframe", false, bind: bind);
+            else if (refract)
+            {
+                face.Bump = Map("$corneatexture", null, false, bind: bind);
+                face.Occlusion = Map("$ambientoccltexture", null, true, bind: bind);
+                face.Warp = Map("$lightwarptexture", null, false, bind: bind);
+                face.Cube = Environment(bind, out face.UsePreview);
+            }
+            else
+            {
+                face.Iris = Map("$iris", "$irisframe", true, bind: bind);
+                face.Glint = Map("$glint", "$glintframe", false, bind: bind);
+            }
+            return Report(face.Build(index, name, shader, parameters, primary, refract, teeth), !bind);
+        }
+
+        private Material Report(Material material, bool fallback)
+        {
+            var p = parameters;
             string[] unsupported = p.Unhandled();
             foreach (string key in unsupported)
             {
                 if (key.ToLowerInvariant() is not ("$bumpmap" or "$normalmap" or "$envmap" or "$envmapmask"
                     or "$phongexponenttexture" or "$phongwarptexture" or "$detail" or "$lightwarptexture"
-                    or "$selfillummask" or "$iris" or "$corneatexture" or "$ambientoccltexture")) continue;
+                    or "$selfillummask" or "$iris" or "$corneatexture" or "$ambientoccltexture"
+                    or "$ambientocclusiontexture" or "$lightmap" or "$albedo" or "$glint")) continue;
                 if (p.Get(key) is not { Length: > 0 } path || path.Equals("env_cubemap", StringComparison.OrdinalIgnoreCase))
                     continue;
                 try { Require(PathFor(path, ".vtf")); }
                 catch (Exception ex) when (AssetError(ex)) { problems.Add(ex.Message); }
             }
             if (unsupported.Length != 0) problems.Add("Unsupported: " + string.Join(", ", unsupported) + ".");
-            string code = albedo == null ? "material_fallback" : "material_incomplete";
+            string code = fallback ? "material_fallback" : "material_incomplete";
             return material with
             {
                 Unsupported = unsupported,
                 Missing = missing.Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
                 Warnings = problems.Count == 0 ? [] :
-                    [new(code, string.Join(" ", problems), 1, missing.FirstOrDefault())]
+                    [new(code, string.Join(" ", problems.Distinct()), 1, missing.FirstOrDefault())]
             };
         }
 
@@ -194,7 +272,7 @@ internal sealed class SourceMaterials(IResourceSet resources, string baseline)
         {
             var material = albedo == null
                 ? GenericSurface.Neutral(index, name, shader)
-                : new GenericSurface(albedo, false).Build(index, name, shader, new());
+                : new GenericSurface(false, false).Build(index, name, shader, new(), albedo);
             return material with
             {
                 Unsupported = albedo == null ? parameters.Unhandled() : [shader, .. parameters.Unhandled()],

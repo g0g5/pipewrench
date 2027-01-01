@@ -8,7 +8,9 @@ namespace Pipewrench.Tests.Pwmv.FM;
 public sealed class SourceShadingTests
 {
     [Theory]
-    [InlineData(1, 0xffff00)]
+    // The SP and MP model previews leave UnlitGeneric mode 1 unchanged.
+    // The positive additive control lives in H/UnlitDetailTests.cs.
+    [InlineData(1, 0xff0000)]
     [InlineData(2, 0xbbbc00)]
     [InlineData(3, 0x00ff00)]
     [InlineData(4, 0x00ff00)]
