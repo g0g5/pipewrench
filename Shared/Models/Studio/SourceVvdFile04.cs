@@ -131,14 +131,27 @@ internal class SourceVvdFile04
 				aFixup.lodIndex = theInputFileReader.ReadInt32();
 				aFixup.vertexIndex = theInputFileReader.ReadInt32();
 				aFixup.vertexCount = theInputFileReader.ReadInt32();
+				if (aFixup.lodIndex < 0 || aFixup.lodIndex >= theVvdFileData.lodCount ||
+					aFixup.vertexIndex < 0 || aFixup.vertexCount <= 0 ||
+					aFixup.vertexIndex > theVvdFileData.lodVertexCount[0] - aFixup.vertexCount)
+					throw new InvalidDataException("Invalid VVD fixup.");
 				theVvdFileData.theFixups.Add(aFixup);
 			}
 			if (theVvdFileData.lodCount > 0)
 			{
 				theInputFileReader.BaseStream.Seek(theVvdFileOffsetStart + theVvdFileData.vertexDataOffset, SeekOrigin.Begin);
+				int next = 0;
+				foreach (var fixup in theVvdFileData.theFixups.OrderBy(f => f.vertexIndex))
+				{
+					if (fixup.vertexIndex != next) throw new InvalidDataException("Overlapping or disjoint VVD fixups.");
+					next += fixup.vertexCount;
+				}
 				int num2 = theVvdFileData.lodCount - 1;
 				for (int lodIndex = 0; lodIndex <= num2; lodIndex++)
 				{
+					if (theVvdFileData.theFixups.Where(f => f.lodIndex >= lodIndex).Sum(f => (long)f.vertexCount)
+						!= theVvdFileData.lodVertexCount[lodIndex])
+						throw new InvalidDataException("VVD fixup count does not match LOD.");
 					SetupFixedVertexes(lodIndex);
 				}
 			}

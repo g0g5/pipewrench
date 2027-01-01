@@ -358,6 +358,7 @@ internal class SourceMdlFile49
 			long axisInterpBoneInputFileStreamPosition = theInputFileReader.BaseStream.Position;
 			aBone.theAxisInterpBone = new SourceMdlAxisInterpBone();
 			aBone.theAxisInterpBone.control = theInputFileReader.ReadInt32();
+			aBone.theAxisInterpBone.axis = theInputFileReader.ReadInt32();
 			int num = aBone.theAxisInterpBone.pos.Length - 1;
 			for (int x = 0; x <= num; x++)
 			{
@@ -371,7 +372,7 @@ internal class SourceMdlFile49
 				aBone.theAxisInterpBone.quat[i].x = theInputFileReader.ReadSingle();
 				aBone.theAxisInterpBone.quat[i].y = theInputFileReader.ReadSingle();
 				aBone.theAxisInterpBone.quat[i].z = theInputFileReader.ReadSingle();
-				aBone.theAxisInterpBone.quat[i].z = theInputFileReader.ReadSingle();
+				aBone.theAxisInterpBone.quat[i].w = theInputFileReader.ReadSingle();
 			}
 			long inputFileStreamPosition = theInputFileReader.BaseStream.Position;
 			theInputFileReader.BaseStream.Seek(inputFileStreamPosition, SeekOrigin.Begin);
@@ -699,9 +700,11 @@ internal class SourceMdlFile49
 				}
 				aHitboxSet.theHitboxes.Add(aHitbox);
 				long inputFileStreamPosition = theInputFileReader.BaseStream.Position;
-				if (aHitbox.nameOffset != 0 && (theMdlFileData.flexControllerUiOffset == 1279345491 || theMdlFileData.version == 49))
+				if (aHitbox.nameOffset != 0 && (theMdlFileData.flexControllerUiOffset == 1279345491 || theMdlFileData.version <= 49))
 				{
-					theInputFileReader.BaseStream.Seek(hitboxInputFileStreamPosition + aHitbox.nameOffset, SeekOrigin.Begin);
+					// v44 uses a file-relative name, later versions use the hitbox as base.
+					long nameBase = theMdlFileData.version == 44 ? 0 : hitboxInputFileStreamPosition;
+					theInputFileReader.BaseStream.Seek(nameBase + aHitbox.nameOffset, SeekOrigin.Begin);
 					aHitbox.theName = FileManager.ReadNullTerminatedString(theInputFileReader);
 				}
 				else
@@ -771,6 +774,14 @@ internal class SourceMdlFile49
 				anAnimationDesc.spanCount = theInputFileReader.ReadInt16();
 				anAnimationDesc.spanOffset = theInputFileReader.ReadInt32();
 				anAnimationDesc.spanStallTime = theInputFileReader.ReadSingle();
+				if (theMdlFileData.version <= 49)
+				{
+					if (anAnimationDesc.frameCount <= 0 || anAnimationDesc.sectionFrameCount < 0 ||
+						!float.IsFinite(anAnimationDesc.fps) || anAnimationDesc.animBlock < 0 ||
+						anAnimationDesc.animBlock > 0 && anAnimationDesc.animBlock >= theMdlFileData.animBlockCount ||
+						anAnimationDesc.ikRuleCount < 0 || anAnimationDesc.localHierarchyCount < 0)
+						throw new InvalidDataException("Invalid Source animation descriptor.");
+				}
 				theMdlFileData.theAnimationDescs.Add(anAnimationDesc);
 				long inputFileStreamPosition = theInputFileReader.BaseStream.Position;
 				ReadAnimationDescName(animInputFileStreamPosition, anAnimationDesc);
@@ -783,89 +794,58 @@ internal class SourceMdlFile49
 
 	public void ReadAnimationSections()
 	{
-		if (theMdlFileData.theAnimationDescs == null)
+		foreach (var desc in theMdlFileData.theAnimationDescs ?? [])
 		{
-			return;
-		}
-		checked
-		{
-			foreach (SourceMdlAnimationDesc49 anAnimationDesc in theMdlFileData.theAnimationDescs)
+			if (theMdlFileData.version <= 49 && (desc.sectionOffset != 0) != (desc.sectionFrameCount > 0))
+				throw new InvalidDataException("Animation section offset and frame count must be supplied together.");
+
+			int count = 1;
+			if (desc.sectionOffset != 0 && desc.sectionFrameCount > 0)
 			{
-				anAnimationDesc.theSectionsOfFrameAnim = new List<SourceAniFrameAnim49>();
-				SourceAniFrameAnim49 aSectionOfFrameAnimation = new SourceAniFrameAnim49();
-				anAnimationDesc.theSectionsOfFrameAnim.Add(aSectionOfFrameAnimation);
-				anAnimationDesc.theSectionsOfAnimations = new List<List<SourceMdlAnimation>>();
-				List<SourceMdlAnimation> aSectionOfAnimation = new List<SourceMdlAnimation>();
-				anAnimationDesc.theSectionsOfAnimations.Add(aSectionOfAnimation);
-				if (anAnimationDesc.sectionOffset != 0 && anAnimationDesc.sectionFrameCount > 0)
-				{
-					theMdlFileData.theSectionFrameCount = anAnimationDesc.sectionFrameCount;
-					if (theMdlFileData.theSectionFrameMinFrameCount >= anAnimationDesc.frameCount)
-					{
-						theMdlFileData.theSectionFrameMinFrameCount = anAnimationDesc.frameCount - 1;
-					}
-					int sectionCount = (int)((double)anAnimationDesc.frameCount / (double)anAnimationDesc.sectionFrameCount) + 2;
-					int num = sectionCount - 1;
-					for (int sectionIndex = 1; sectionIndex <= num; sectionIndex++)
-					{
-						aSectionOfFrameAnimation = new SourceAniFrameAnim49();
-						anAnimationDesc.theSectionsOfFrameAnim.Add(aSectionOfFrameAnimation);
-						aSectionOfAnimation = new List<SourceMdlAnimation>();
-						anAnimationDesc.theSectionsOfAnimations.Add(aSectionOfAnimation);
-					}
-					long offset = anAnimationDesc.theOffsetStart + anAnimationDesc.sectionOffset;
-					if (offset != theInputFileReader.BaseStream.Position)
-					{
-						theInputFileReader.BaseStream.Seek(offset, SeekOrigin.Begin);
-					}
-					anAnimationDesc.theSections = new List<SourceMdlAnimationSection>();
-					int num2 = sectionCount - 1;
-					for (int i = 0; i <= num2; i++)
-					{
-						ReadMdlAnimationSection(anAnimationDesc);
-					}
-				}
+				// Full sections, the remaining frames and a separate terminal sample.
+				count = checked(desc.frameCount / desc.sectionFrameCount + 2);
+				long start = desc.theOffsetStart + desc.sectionOffset;
+				ModelIntegrity.Range(start, count, 8, theMdlFileData.fileSize, minimumStart: 408);
+				theMdlFileData.theSectionFrameCount = desc.sectionFrameCount;
+				theMdlFileData.theSectionFrameMinFrameCount = Math.Min(theMdlFileData.theSectionFrameMinFrameCount, desc.frameCount - 1);
+				theInputFileReader.BaseStream.Position = start;
+				desc.theSections = new(count);
+				for (int i = 0; i < count; i++) ReadMdlAnimationSection(desc);
+			}
+
+			// Leave slots for external sections so missing ANI data cannot shift local indices.
+			desc.theSectionsOfFrameAnim = new(count);
+			desc.theSectionsOfAnimations = new(count);
+			for (int i = 0; i < count; i++)
+			{
+				desc.theSectionsOfFrameAnim.Add(new SourceAniFrameAnim49());
+				desc.theSectionsOfAnimations.Add([]);
 			}
 		}
 	}
 
 	public void ReadAnimationMdlBlocks()
 	{
-		if (theMdlFileData.theAnimationDescs == null)
+		foreach (var desc in theMdlFileData.theAnimationDescs ?? [])
 		{
-			return;
-		}
-		checked
-		{
-			foreach (SourceMdlAnimationDesc49 anAnimationDesc in theMdlFileData.theAnimationDescs)
+			if (desc.theSections is { Count: > 0 } sections)
 			{
+				for (int i = 0; i < sections.Count; i++)
 				{
-					long animInputFileStreamPosition = anAnimationDesc.theOffsetStart;
-					if (anAnimationDesc.theSections != null && anAnimationDesc.theSections.Count > 0)
-					{
-						int sectionCount = anAnimationDesc.theSections.Count;
-						int num = sectionCount - 1;
-						for (int sectionIndex = 0; sectionIndex <= num; sectionIndex++)
-						{
-							SourceMdlAnimationSection section = anAnimationDesc.theSections[sectionIndex];
-							if (section.animBlock == 0)
-							{
-								long adjustedAnimOffset = section.animOffset + (anAnimationDesc.animOffset - anAnimationDesc.theSections[0].animOffset);
-								ReadAnimationFrames(sectionFrameCount: (sectionIndex >= sectionCount - 2) ? (anAnimationDesc.frameCount - (sectionCount - 2) * anAnimationDesc.sectionFrameCount) : anAnimationDesc.sectionFrameCount, animInputFileStreamPosition: animInputFileStreamPosition + adjustedAnimOffset, anAnimationDesc: anAnimationDesc, sectionIndex: sectionIndex, lastSectionIsBeingRead: (sectionIndex >= sectionCount - 2) | (anAnimationDesc.frameCount == (sectionIndex + 1) * anAnimationDesc.sectionFrameCount));
-							}
-						}
-					}
-					else if (anAnimationDesc.animBlock == 0)
-					{
-						int sectionIndex = 0;
-						ReadAnimationFrames(animInputFileStreamPosition + anAnimationDesc.animOffset, anAnimationDesc, anAnimationDesc.frameCount, sectionIndex, lastSectionIsBeingRead: true);
-					}
-					if (theMdlFileData.version == 44 || anAnimationDesc.animBlock == 0)
-					{
-						ReadMdlIkRules(animInputFileStreamPosition, anAnimationDesc);
-						ReadLocalHierarchies(animInputFileStreamPosition, anAnimationDesc);
-					}
+					var section = sections[i];
+					if (section.animBlock != 0) continue;
+					long offset = section.animOffset + ((long)desc.animOffset - sections[0].animOffset);
+					ReadSection(desc, i, desc.theOffsetStart + offset, theMdlFileData.fileSize);
 				}
+			}
+			else if (desc.animBlock == 0)
+			{
+				ReadSection(desc, 0, desc.theOffsetStart + desc.animOffset, theMdlFileData.fileSize);
+			}
+			if (theMdlFileData.version == 44 || desc.animBlock == 0)
+			{
+				ReadMdlIkRules(desc.theOffsetStart, desc, theMdlFileData.fileSize);
+				ReadLocalHierarchies(desc.theOffsetStart, desc, theMdlFileData.fileSize);
 			}
 		}
 	}
@@ -923,153 +903,38 @@ internal class SourceMdlFile49
 		}
 	}
 
-	protected void ReadAnimationFrames(long animInputFileStreamPosition, SourceMdlAnimationDesc49 anAnimationDesc, int sectionFrameCount, int sectionIndex, bool lastSectionIsBeingRead)
+	// Both MDL and ANI use the same section table. The final entry contains
+	// the terminal sample, including when frameCount is a multiple of the stride.
+	protected void ReadSection(SourceMdlAnimationDesc49 desc, int index, long start, long end)
 	{
-		if ((anAnimationDesc.flags & 0x40) != 0)
+		int frames = desc.frameCount;
+		if (desc.theSections is { Count: > 0 } sections)
 		{
-			ReadAnimationFrameByBone(animInputFileStreamPosition, anAnimationDesc, sectionFrameCount, sectionIndex, lastSectionIsBeingRead);
+			frames = index == sections.Count - 1 ? 1 :
+				Math.Min(desc.sectionFrameCount, desc.frameCount - index * desc.sectionFrameCount);
+		}
+		if (theMdlFileData.version <= 49 && start < 408)
+			throw new InvalidDataException("Animation channel points into the Studio header.");
+		if ((desc.flags & 0x40) != 0)
+		{
+			SourceFrameAnimation49.Read(theInputFileReader, desc.theSectionsOfFrameAnim[index],
+				theMdlFileData.theBones.Count, frames, start, end);
 		}
 		else
 		{
-			ReadMdlAnimation(animInputFileStreamPosition, anAnimationDesc, sectionFrameCount, sectionIndex, lastSectionIsBeingRead);
+			ModelIntegrity.Range(start, 1, 4, end);
+			ReadMdlAnimation(start, desc, frames, index, end);
 		}
 	}
 
-	protected void ReadAnimationFrameByBone(long animInputFileStreamPosition, SourceMdlAnimationDesc49 anAnimationDesc, int sectionFrameCount, int sectionIndex, bool lastSectionIsBeingRead)
+	private byte[] ReadPacked(int count)
 	{
-		theInputFileReader.BaseStream.Seek(animInputFileStreamPosition, SeekOrigin.Begin);
-		long fileOffsetStart = theInputFileReader.BaseStream.Position;
-		SourceAniFrameAnim49 aSectionOfAnimation = anAnimationDesc.theSectionsOfFrameAnim[sectionIndex];
-		int boneCount = theMdlFileData.theBones.Count;
-		checked
-		{
-			long animFrameInputFileStreamPosition = theInputFileReader.BaseStream.Position;
-			fileOffsetStart = theInputFileReader.BaseStream.Position;
-			aSectionOfAnimation.constantsOffset = theInputFileReader.ReadInt32();
-			aSectionOfAnimation.frameOffset = theInputFileReader.ReadInt32();
-			aSectionOfAnimation.frameLength = theInputFileReader.ReadInt32();
-			int num = aSectionOfAnimation.unused.Length - 1;
-			for (int x = 0; x <= num; x++)
-			{
-				aSectionOfAnimation.unused[x] = theInputFileReader.ReadInt32();
-			}
-			long fileOffsetEnd = theInputFileReader.BaseStream.Position - 1;
-			fileOffsetStart = theInputFileReader.BaseStream.Position;
-			aSectionOfAnimation.theBoneFlags = new List<byte>();
-			int num2 = boneCount - 1;
-			for (int boneIndex = 0; boneIndex <= num2; boneIndex++)
-			{
-				byte boneFlag = theInputFileReader.ReadByte();
-				aSectionOfAnimation.theBoneFlags.Add(boneFlag);
-			}
-			fileOffsetEnd = theInputFileReader.BaseStream.Position - 1;
-			FileManager.Align(theInputFileReader, fileOffsetEnd, 4);
-			if (aSectionOfAnimation.constantsOffset != 0)
-			{
-				theInputFileReader.BaseStream.Seek(animFrameInputFileStreamPosition + aSectionOfAnimation.constantsOffset, SeekOrigin.Begin);
-				fileOffsetStart = theInputFileReader.BaseStream.Position;
-				aSectionOfAnimation.theBoneConstantInfos = new List<BoneConstantInfo49>();
-				int num3 = boneCount - 1;
-				for (int i = 0; i <= num3; i++)
-				{
-					BoneConstantInfo49 aBoneConstantInfo = new BoneConstantInfo49();
-					aSectionOfAnimation.theBoneConstantInfos.Add(aBoneConstantInfo);
-					byte boneFlag = aSectionOfAnimation.theBoneFlags[i];
-					if ((boneFlag & 0x40) > 0)
-					{
-						aBoneConstantInfo.theConstantRotation2 = new SourceQuaternion48bitsViaBytes();
-						aBoneConstantInfo.theConstantRotation2.theBytes = theInputFileReader.ReadBytes(6);
-					}
-					if ((boneFlag & 0x20) > 0)
-					{
-						aBoneConstantInfo.theConstantPosition2 = new SourceVector();
-						aBoneConstantInfo.theConstantPosition2.x = theInputFileReader.ReadSingle();
-						aBoneConstantInfo.theConstantPosition2.y = theInputFileReader.ReadSingle();
-						aBoneConstantInfo.theConstantPosition2.z = theInputFileReader.ReadSingle();
-					}
-					if ((boneFlag & 2) > 0)
-					{
-						aBoneConstantInfo.theConstantRawRot = new SourceQuaternion48bits();
-						aBoneConstantInfo.theConstantRawRot.theXInput = theInputFileReader.ReadUInt16();
-						aBoneConstantInfo.theConstantRawRot.theYInput = theInputFileReader.ReadUInt16();
-						aBoneConstantInfo.theConstantRawRot.theZWInput = theInputFileReader.ReadUInt16();
-					}
-					if ((boneFlag & 1) > 0)
-					{
-						aBoneConstantInfo.theConstantRawPos = new SourceVector48bits();
-						aBoneConstantInfo.theConstantRawPos.theXInput.the16BitValue = theInputFileReader.ReadUInt16();
-						aBoneConstantInfo.theConstantRawPos.theYInput.the16BitValue = theInputFileReader.ReadUInt16();
-						aBoneConstantInfo.theConstantRawPos.theZInput.the16BitValue = theInputFileReader.ReadUInt16();
-					}
-				}
-				if (theInputFileReader.BaseStream.Position > fileOffsetStart)
-				{
-					fileOffsetEnd = theInputFileReader.BaseStream.Position - 1;
-					FileManager.Align(theInputFileReader, fileOffsetEnd, 4);
-				}
-			}
-			if (aSectionOfAnimation.frameLength <= 0 || aSectionOfAnimation.frameOffset == 0)
-			{
-				return;
-			}
-			theInputFileReader.BaseStream.Seek(animFrameInputFileStreamPosition + aSectionOfAnimation.frameOffset, SeekOrigin.Begin);
-			fileOffsetStart = theInputFileReader.BaseStream.Position;
-			aSectionOfAnimation.theBoneFrameDataInfos = new List<List<BoneFrameDataInfo49>>();
-			int adjustedFrameCount = ((!lastSectionIsBeingRead) ? (sectionFrameCount + 1) : sectionFrameCount);
-			int num4 = adjustedFrameCount - 1;
-			for (int frameIndex = 0; frameIndex <= num4; frameIndex++)
-			{
-				List<BoneFrameDataInfo49> aBoneFrameDataInfoList = new List<BoneFrameDataInfo49>();
-				if (lastSectionIsBeingRead || frameIndex < adjustedFrameCount - 1)
-				{
-					aSectionOfAnimation.theBoneFrameDataInfos.Add(aBoneFrameDataInfoList);
-				}
-				long boneFrameDataStartInputFileStreamPosition = theInputFileReader.BaseStream.Position;
-				int num5 = boneCount - 1;
-				for (int j = 0; j <= num5; j++)
-				{
-					BoneFrameDataInfo49 aBoneFrameDataInfo = new BoneFrameDataInfo49();
-					aBoneFrameDataInfoList.Add(aBoneFrameDataInfo);
-					byte boneFlag = aSectionOfAnimation.theBoneFlags[j];
-					if ((boneFlag & 0x80) > 0)
-					{
-						aBoneFrameDataInfo.theAnimRotationUnknown = new SourceQuaternion48bitsViaBytes();
-						aBoneFrameDataInfo.theAnimRotationUnknown.theBytes = theInputFileReader.ReadBytes(6);
-					}
-					if ((boneFlag & 8) > 0)
-					{
-						aBoneFrameDataInfo.theAnimRotation = new SourceQuaternion48bits();
-						aBoneFrameDataInfo.theAnimRotation.theXInput = theInputFileReader.ReadUInt16();
-						aBoneFrameDataInfo.theAnimRotation.theYInput = theInputFileReader.ReadUInt16();
-						aBoneFrameDataInfo.theAnimRotation.theZWInput = theInputFileReader.ReadUInt16();
-					}
-					if ((boneFlag & 4) > 0)
-					{
-						aBoneFrameDataInfo.theAnimPosition = new SourceVector48bits();
-						aBoneFrameDataInfo.theAnimPosition.theXInput.the16BitValue = theInputFileReader.ReadUInt16();
-						aBoneFrameDataInfo.theAnimPosition.theYInput.the16BitValue = theInputFileReader.ReadUInt16();
-						aBoneFrameDataInfo.theAnimPosition.theZInput.the16BitValue = theInputFileReader.ReadUInt16();
-					}
-					if ((boneFlag & 0x10) > 0)
-					{
-						aBoneFrameDataInfo.theFullAnimPosition = new SourceVector();
-						aBoneFrameDataInfo.theFullAnimPosition.x = theInputFileReader.ReadSingle();
-						aBoneFrameDataInfo.theFullAnimPosition.y = theInputFileReader.ReadSingle();
-						aBoneFrameDataInfo.theFullAnimPosition.z = theInputFileReader.ReadSingle();
-					}
-				}
-			}
-			fileOffsetEnd = theInputFileReader.BaseStream.Position - 1;
-			string text = "aSectionOfAnimation.theBoneFrameDataInfos " + aSectionOfAnimation.theBoneFrameDataInfos.Count;
-			if (!lastSectionIsBeingRead)
-			{
-				text += " plus an extra unused aBoneFrameDataInfo";
-			}
-			FileManager.Align(theInputFileReader, fileOffsetEnd, 4);
-		}
+		byte[] bytes = theInputFileReader.ReadBytes(count);
+		if (bytes.Length != count) throw new EndOfStreamException();
+		return bytes;
 	}
 
-	protected void ReadMdlAnimation(long animInputFileStreamPosition, SourceMdlAnimationDesc49 anAnimationDesc, int sectionFrameCount, int sectionIndex, bool lastSectionIsBeingRead)
+	private void ReadMdlAnimation(long animInputFileStreamPosition, SourceMdlAnimationDesc49 anAnimationDesc, int sectionFrameCount, int sectionIndex, long blockEnd)
 	{
 		theInputFileReader.BaseStream.Seek(animInputFileStreamPosition, SeekOrigin.Begin);
 		List<SourceMdlAnimation> aSectionOfAnimation = anAnimationDesc.theSectionsOfAnimations[sectionIndex];
@@ -1078,12 +943,12 @@ internal class SourceMdlFile49
 		{
 			int num = boneCount - 1;
 			byte boneIndex = default;
-			long rotValuePointerInputFileStreamPosition = default;
-			long posValuePointerInputFileStreamPosition = default;
 			for (int j = 0; j <= num; j++)
 			{
 				long animationInputFileStreamPosition = theInputFileReader.BaseStream.Position;
 				boneIndex = theInputFileReader.ReadByte();
+				if (animationInputFileStreamPosition > blockEnd - 4)
+					throw new InvalidDataException("Animation channel outside its block.");
 				if (boneIndex == byte.MaxValue)
 				{
 					theInputFileReader.ReadByte();
@@ -1092,9 +957,7 @@ internal class SourceMdlFile49
 					break;
 				}
 				if (boneIndex >= boneCount)
-				{
-					break;
-				}
+					throw new InvalidDataException("Animation references a nonexistent bone.");
 				SourceMdlAnimation anAnimation = new SourceMdlAnimation();
 				aSectionOfAnimation.Add(anAnimation);
 				anAnimation.boneIndex = boneIndex;
@@ -1103,7 +966,7 @@ internal class SourceMdlFile49
 				if ((anAnimation.flags & 0x20) > 0)
 				{
 					anAnimation.theRot64bits = new SourceQuaternion64bits();
-					anAnimation.theRot64bits.theBytes = theInputFileReader.ReadBytes(8);
+					anAnimation.theRot64bits.theBytes = ReadPacked(8);
 				}
 				if ((anAnimation.flags & 2) > 0)
 				{
@@ -1119,115 +982,70 @@ internal class SourceMdlFile49
 					anAnimation.thePos.theYInput.the16BitValue = theInputFileReader.ReadUInt16();
 					anAnimation.thePos.theZInput.the16BitValue = theInputFileReader.ReadUInt16();
 				}
-				long animValuePointerInputFileStreamPosition = theInputFileReader.BaseStream.Position;
-				if ((anAnimation.flags & 8) > 0)
-				{
-					rotValuePointerInputFileStreamPosition = theInputFileReader.BaseStream.Position;
-					anAnimation.theRotV = new SourceMdlAnimationValuePointer();
-					anAnimation.theRotV.animXValueOffset = theInputFileReader.ReadInt16();
-					if (anAnimation.theRotV.theAnimXValues == null)
-					{
-						anAnimation.theRotV.theAnimXValues = new List<SourceMdlAnimationValue>();
-					}
-					anAnimation.theRotV.animYValueOffset = theInputFileReader.ReadInt16();
-					if (anAnimation.theRotV.theAnimYValues == null)
-					{
-						anAnimation.theRotV.theAnimYValues = new List<SourceMdlAnimationValue>();
-					}
-					anAnimation.theRotV.animZValueOffset = theInputFileReader.ReadInt16();
-					if (anAnimation.theRotV.theAnimZValues == null)
-					{
-						anAnimation.theRotV.theAnimZValues = new List<SourceMdlAnimationValue>();
-					}
-				}
-				if ((anAnimation.flags & 4) > 0)
-				{
-					posValuePointerInputFileStreamPosition = theInputFileReader.BaseStream.Position;
-					anAnimation.thePosV = new SourceMdlAnimationValuePointer();
-					anAnimation.thePosV.animXValueOffset = theInputFileReader.ReadInt16();
-					if (anAnimation.thePosV.theAnimXValues == null)
-					{
-						anAnimation.thePosV.theAnimXValues = new List<SourceMdlAnimationValue>();
-					}
-					anAnimation.thePosV.animYValueOffset = theInputFileReader.ReadInt16();
-					if (anAnimation.thePosV.theAnimYValues == null)
-					{
-						anAnimation.thePosV.theAnimYValues = new List<SourceMdlAnimationValue>();
-					}
-					anAnimation.thePosV.animZValueOffset = theInputFileReader.ReadInt16();
-					if (anAnimation.thePosV.theAnimZValues == null)
-					{
-						anAnimation.thePosV.theAnimZValues = new List<SourceMdlAnimationValue>();
-					}
-				}
-				if ((anAnimation.flags & 8) > 0)
-				{
-					if (anAnimation.theRotV.animXValueOffset > 0)
-					{
-						ReadMdlAnimValues(rotValuePointerInputFileStreamPosition + anAnimation.theRotV.animXValueOffset, sectionFrameCount, lastSectionIsBeingRead, anAnimation.theRotV.theAnimXValues, "anAnimation.theRotV.theAnimXValues");
-					}
-					if (anAnimation.theRotV.animYValueOffset > 0)
-					{
-						ReadMdlAnimValues(rotValuePointerInputFileStreamPosition + anAnimation.theRotV.animYValueOffset, sectionFrameCount, lastSectionIsBeingRead, anAnimation.theRotV.theAnimYValues, "anAnimation.theRotV.theAnimYValues");
-					}
-					if (anAnimation.theRotV.animZValueOffset > 0)
-					{
-						ReadMdlAnimValues(rotValuePointerInputFileStreamPosition + anAnimation.theRotV.animZValueOffset, sectionFrameCount, lastSectionIsBeingRead, anAnimation.theRotV.theAnimZValues, "anAnimation.theRotV.theAnimZValues");
-					}
-				}
-				if ((anAnimation.flags & 4) > 0)
-				{
-					if (anAnimation.thePosV.animXValueOffset > 0)
-					{
-						ReadMdlAnimValues(posValuePointerInputFileStreamPosition + anAnimation.thePosV.animXValueOffset, sectionFrameCount, lastSectionIsBeingRead, anAnimation.thePosV.theAnimXValues, "anAnimation.thePosV.theAnimXValues");
-					}
-					if (anAnimation.thePosV.animYValueOffset > 0)
-					{
-						ReadMdlAnimValues(posValuePointerInputFileStreamPosition + anAnimation.thePosV.animYValueOffset, sectionFrameCount, lastSectionIsBeingRead, anAnimation.thePosV.theAnimYValues, "anAnimation.thePosV.theAnimYValues");
-					}
-					if (anAnimation.thePosV.animZValueOffset > 0)
-					{
-						ReadMdlAnimValues(posValuePointerInputFileStreamPosition + anAnimation.thePosV.animZValueOffset, sectionFrameCount, lastSectionIsBeingRead, anAnimation.thePosV.theAnimZValues, "anAnimation.thePosV.theAnimZValues");
-					}
-				}
+				long pointers = theInputFileReader.BaseStream.Position;
+				bool rotation = (anAnimation.flags & SourceMdlAnimation.STUDIO_ANIM_ANIMROT) != 0;
+				bool position = (anAnimation.flags & SourceMdlAnimation.STUDIO_ANIM_ANIMPOS) != 0;
+				long dataStart = pointers + (rotation ? 6 : 0) + (position ? 6 : 0);
+				if (dataStart > blockEnd) throw new InvalidDataException("Animation pointers outside their block.");
+				if (rotation)
+					anAnimation.theRotV = ReadValuePointer(pointers, dataStart, sectionFrameCount, blockEnd);
+				if (position)
+					anAnimation.thePosV = ReadValuePointer(dataStart - 6, dataStart, sectionFrameCount, blockEnd);
+				if (theInputFileReader.BaseStream.Position > blockEnd)
+					throw new InvalidDataException("Animation value outside its block.");
 				if (anAnimation.nextSourceMdlAnimationOffset == 0)
 				{
 					break;
 				}
 				long nextAnimationInputFileStreamPosition = animationInputFileStreamPosition + anAnimation.nextSourceMdlAnimationOffset;
-				if (nextAnimationInputFileStreamPosition < theInputFileReader.BaseStream.Position)
-				{
-					break;
-				}
+				if (nextAnimationInputFileStreamPosition < dataStart || nextAnimationInputFileStreamPosition > blockEnd - 4)
+					throw new InvalidDataException("Invalid animation channel offset.");
 				theInputFileReader.BaseStream.Seek(nextAnimationInputFileStreamPosition, SeekOrigin.Begin);
-			}
-			if (boneIndex != byte.MaxValue)
-			{
-				theInputFileReader.ReadByte();
-				theInputFileReader.ReadByte();
-				theInputFileReader.ReadInt16();
-				long fileOffsetEnd = theInputFileReader.BaseStream.Position - 1;
 			}
 		}
 	}
 
-	private void ReadMdlAnimValues(long animValuesInputFileStreamPosition, int frameCount, bool lastSectionIsBeingRead, List<SourceMdlAnimationValue> theAnimValues, string debugDescription)
+	private SourceMdlAnimationValuePointer ReadValuePointer(long start, long dataStart, int frames, long end)
+	{
+		theInputFileReader.BaseStream.Position = start;
+		var pointer = new SourceMdlAnimationValuePointer
+		{
+			animXValueOffset = theInputFileReader.ReadInt16(),
+			animYValueOffset = theInputFileReader.ReadInt16(),
+			animZValueOffset = theInputFileReader.ReadInt16()
+		};
+		pointer.theAnimXValues = Axis(pointer.animXValueOffset);
+		pointer.theAnimYValues = Axis(pointer.animYValueOffset);
+		pointer.theAnimZValues = Axis(pointer.animZValueOffset);
+		return pointer;
+
+		List<SourceMdlAnimationValue> Axis(short relative)
+		{
+			List<SourceMdlAnimationValue> values = [];
+			if (relative == 0) return values;
+			if (start + relative < dataStart) throw new InvalidDataException("Invalid animation axis offset.");
+			ReadMdlAnimValues(start + relative, frames, values, end);
+			return values;
+		}
+	}
+
+	private void ReadMdlAnimValues(long animValuesInputFileStreamPosition, int frameCount, List<SourceMdlAnimationValue> theAnimValues, long blockEnd)
 	{
 		SourceMdlAnimationValue animValue = default;
+		ModelIntegrity.Range(animValuesInputFileStreamPosition, 1, 2, blockEnd);
 		theInputFileReader.BaseStream.Seek(animValuesInputFileStreamPosition, SeekOrigin.Begin);
 		int frameCountRemainingToBeChecked = frameCount;
-		int accumulatedTotal = 0;
 		checked
 		{
 			while (frameCountRemainingToBeChecked > 0)
 			{
+				if (theInputFileReader.BaseStream.Position > blockEnd - 2)
+					throw new InvalidDataException("Animation run outside its block.");
 				animValue.value = theInputFileReader.ReadInt16();
 				byte currentTotal = animValue.total;
-				accumulatedTotal += currentTotal;
-				if (currentTotal == 0)
-				{
-					break;
-				}
+				if (currentTotal == 0 || animValue.valid == 0 || animValue.valid > currentTotal ||
+					theInputFileReader.BaseStream.Position + animValue.valid * 2 > blockEnd)
+					throw new InvalidDataException($"Invalid animation run at {theInputFileReader.BaseStream.Position - 2}: {animValue.valid}/{currentTotal}, end={blockEnd}.");
 				frameCountRemainingToBeChecked -= currentTotal;
 				theAnimValues.Add(animValue);
 				byte validCount = animValue.valid;
@@ -1238,24 +1056,30 @@ internal class SourceMdlFile49
 					theAnimValues.Add(animValue);
 				}
 			}
-			if (!lastSectionIsBeingRead && accumulatedTotal == frameCount)
-			{
-				theInputFileReader.ReadInt16();
-				theInputFileReader.ReadInt16();
-			}
 		}
 	}
 
-	protected long ReadMdlIkRules(long animInputFileStreamPosition, SourceMdlAnimationDesc49 anAnimationDesc)
+	// External tables are relative to the owning block. Nested offsets are
+	// relative to their record, and must stay within the same block.
+	private static long AnimationTable(long origin, int relative, int count, int stride, long end)
+	{
+		if (relative < 0) throw new InvalidDataException("Negative animation table offset.");
+		long start = checked(origin + relative);
+		ModelIntegrity.Range(start, count, stride, end);
+		return start;
+	}
+
+	protected void ReadMdlIkRules(long animInputFileStreamPosition, SourceMdlAnimationDesc49 anAnimationDesc, long blockEnd)
 	{
 		checked
 		{
 			if (anAnimationDesc.ikRuleCount > 0)
 			{
-				if (theMdlFileData.version < 48 || anAnimationDesc.animBlock <= 0 || anAnimationDesc.animblockIkRuleOffset != 0)
-				{
-					theInputFileReader.BaseStream.Seek(animInputFileStreamPosition + anAnimationDesc.ikRuleOffset, SeekOrigin.Begin);
-				}
+				// External rules are relative to the descriptor's block, even at offset zero.
+				int offset = theMdlFileData.version != 44 && anAnimationDesc.animBlock > 0
+					? anAnimationDesc.animblockIkRuleOffset : anAnimationDesc.ikRuleOffset;
+				theInputFileReader.BaseStream.Position = AnimationTable(animInputFileStreamPosition, offset,
+					anAnimationDesc.ikRuleCount, 152, blockEnd);
 				anAnimationDesc.theIkRules = new List<SourceMdlIkRule>();
 				int num = anAnimationDesc.ikRuleCount - 1;
 				for (int ikRuleIndex = 0; ikRuleIndex <= num; ikRuleIndex++)
@@ -1304,65 +1128,79 @@ internal class SourceMdlFile49
 					long inputFileStreamPosition = theInputFileReader.BaseStream.Position;
 					if (anIkRule.attachmentNameOffset != 0)
 					{
-						theInputFileReader.BaseStream.Seek(ikRuleInputFileStreamPosition + anIkRule.attachmentNameOffset, SeekOrigin.Begin);
-						anIkRule.theAttachmentName = FileManager.ReadNullTerminatedString(theInputFileReader);
+						theInputFileReader.BaseStream.Position = AnimationTable(ikRuleInputFileStreamPosition,
+							anIkRule.attachmentNameOffset, 1, 1, blockEnd);
+						var name = new System.Text.StringBuilder();
+						while (true)
+						{
+							if (theInputFileReader.BaseStream.Position >= blockEnd)
+								throw new InvalidDataException("Unterminated IK attachment name.");
+							char ch = theInputFileReader.ReadChar();
+							if (ch == 0) break;
+							name.Append(ch);
+						}
+						anIkRule.theAttachmentName = name.ToString();
 					}
 					else
 					{
 						anIkRule.theAttachmentName = "";
 					}
-					if (anIkRule.compressedIkErrorOffset != 0)
+					if (anIkRule.compressedIkErrorOffset != 0 || anIkRule.ikErrorOffset != 0)
 					{
-						long compressedIkErrorsEndOffset = ReadCompressedIkErrors(ikRuleInputFileStreamPosition, ikRuleIndex, anAnimationDesc);
+						int frames = InfluenceFrames(anAnimationDesc.frameCount, anIkRule.influenceStart, anIkRule.influenceEnd);
+						if (anIkRule.compressedIkErrorOffset != 0)
+							anIkRule.theCompressedIkError = ReadCorrection(ikRuleInputFileStreamPosition,
+								anIkRule.compressedIkErrorOffset, frames, blockEnd);
+						if (anIkRule.ikErrorOffset != 0)
+							anIkRule.theIkErrors = ReadIkErrors(ikRuleInputFileStreamPosition,
+								anIkRule.ikErrorOffset, frames, blockEnd);
 					}
 					theInputFileReader.BaseStream.Seek(inputFileStreamPosition, SeekOrigin.Begin);
 				}
-				string description = "anAnimationDesc.theIkRules " + anAnimationDesc.theIkRules.Count;
-				if (anAnimationDesc.animBlock > 0 && anAnimationDesc.animblockIkRuleOffset == 0)
-				{
-					description += "   [animblockIkRuleOffset = 0]";
-				}
 			}
-			return 0L;
 		}
 	}
 
-	private long ReadCompressedIkErrors(long ikRuleInputFileStreamPosition, int ikRuleIndex, SourceMdlAnimationDesc49 anAnimationDesc)
+	// IK errors and hierarchy corrections span their influence interval. Reading
+	// the full animation length would consume the following axis or rule.
+	private static int InfluenceFrames(int length, double start, double end)
 	{
-		SourceMdlIkRule anIkRule = anAnimationDesc.theIkRules[ikRuleIndex];
-		checked
+		int frames = checked(1 + (int)Math.Round((length - 1) * (end - start)));
+		if (frames <= 0) throw new InvalidDataException("Invalid IK influence interval.");
+		return frames;
+	}
+
+	private SourceMdlCompressedIkError ReadCorrection(long origin, int offset, int frames, long blockEnd)
+	{
+		long start = AnimationTable(origin, offset, 1, 36, blockEnd);
+		var data = new SourceMdlCompressedIkError();
+		theInputFileReader.BaseStream.Position = start;
+		for (int i = 0; i < data.scale.Length; i++) data.scale[i] = theInputFileReader.ReadSingle();
+		for (int i = 0; i < data.offset.Length; i++) data.offset[i] = theInputFileReader.ReadInt16();
+		for (int i = 0; i < data.offset.Length; i++)
 		{
-			theInputFileReader.BaseStream.Seek(ikRuleInputFileStreamPosition + anIkRule.compressedIkErrorOffset, SeekOrigin.Begin);
-			long compressedIkErrorInputFileStreamPosition = theInputFileReader.BaseStream.Position;
-			anIkRule.theCompressedIkError = new SourceMdlCompressedIkError();
-			int num = anIkRule.theCompressedIkError.scale.Length - 1;
-			for (int k = 0; k <= num; k++)
-			{
-				long kInputFileStreamPosition = theInputFileReader.BaseStream.Position;
-				anIkRule.theCompressedIkError.scale[k] = theInputFileReader.ReadSingle();
-				long fileOffsetEnd = theInputFileReader.BaseStream.Position - 1;
-			}
-			int num2 = anIkRule.theCompressedIkError.offset.Length - 1;
-			for (int i = 0; i <= num2; i++)
-			{
-				long kInputFileStreamPosition = theInputFileReader.BaseStream.Position;
-				anIkRule.theCompressedIkError.offset[i] = theInputFileReader.ReadInt16();
-				long fileOffsetEnd = theInputFileReader.BaseStream.Position - 1;
-			}
-			if (theMdlFileData.version >= 48)
-			{
-				int num3 = anIkRule.theCompressedIkError.scale.Length - 1;
-				for (int j = 0; j <= num3; j++)
-				{
-					if (anIkRule.theCompressedIkError.offset[j] > 0)
-					{
-						anIkRule.theCompressedIkError.theAnimValues[j] = new List<SourceMdlAnimationValue>();
-						ReadMdlAnimValues(compressedIkErrorInputFileStreamPosition + anIkRule.theCompressedIkError.offset[j], anAnimationDesc.frameCount, lastSectionIsBeingRead: true, anIkRule.theCompressedIkError.theAnimValues[j], "anIkRule.theCompressedIkError.theAnimValues(" + j + ")");
-					}
-				}
-			}
-			return theInputFileReader.BaseStream.Position - 1;
+			if (data.offset[i] == 0) continue;
+			if (data.offset[i] < 36) throw new InvalidDataException("Invalid correction axis offset.");
+			data.theAnimValues[i] = [];
+			ReadMdlAnimValues(start + data.offset[i], frames, data.theAnimValues[i], blockEnd);
 		}
+		return data;
+	}
+
+	private List<SourceMdlIkError37> ReadIkErrors(long origin, int offset, int frames, long blockEnd)
+	{
+		theInputFileReader.BaseStream.Position = AnimationTable(origin, offset, frames, 28, blockEnd);
+		List<SourceMdlIkError37> errors = [];
+		for (int i = 0; i < frames; i++)
+		{
+			var reader = theInputFileReader;
+			errors.Add(new SourceMdlIkError37
+			{
+				pos = new SourceVector { x = reader.ReadSingle(), y = reader.ReadSingle(), z = reader.ReadSingle() },
+				q = new SourceQuaternion { x = reader.ReadSingle(), y = reader.ReadSingle(), z = reader.ReadSingle(), w = reader.ReadSingle() }
+			});
+		}
+		return errors;
 	}
 
 	protected void ReadMdlAnimationSection(SourceMdlAnimationDesc49 anAnimationDesc)
@@ -1372,61 +1210,68 @@ internal class SourceMdlFile49
 			SourceMdlAnimationSection anAnimSection = new SourceMdlAnimationSection();
 			anAnimSection.animBlock = theInputFileReader.ReadInt32();
 			anAnimSection.animOffset = theInputFileReader.ReadInt32();
+			if (theMdlFileData.version <= 49 && (anAnimSection.animBlock < 0 ||
+				anAnimSection.animBlock > 0 && anAnimSection.animBlock >= theMdlFileData.animBlockCount))
+				throw new InvalidDataException("Invalid animation section block.");
 			anAnimationDesc.theSections.Add(anAnimSection);
 		}
 	}
 
-	protected void ReadMdlMovements(long animInputFileStreamPosition, SourceMdlAnimationDesc49 anAnimationDesc)
+	private void ReadMdlMovements(long origin, SourceMdlAnimationDesc49 desc)
 	{
-		checked
+		if (desc.movementCount == 0) return;
+		long start = origin + desc.movementOffset;
+		if (desc.movementOffset == 0) throw new InvalidDataException("Missing movement table.");
+		ModelIntegrity.Range(start, desc.movementCount, 44, theMdlFileData.fileSize, minimumStart: 408);
+		theInputFileReader.BaseStream.Position = start;
+		desc.theMovements = new(desc.movementCount);
+		for (int i = 0; i < desc.movementCount; i++)
 		{
-			if (anAnimationDesc.movementCount > 0)
+			var move = new SourceMdlMovement
 			{
-				theInputFileReader.BaseStream.Seek(animInputFileStreamPosition + anAnimationDesc.movementOffset, SeekOrigin.Begin);
-				anAnimationDesc.theMovements = new List<SourceMdlMovement>();
-				int num = anAnimationDesc.movementCount - 1;
-				for (int j = 0; j <= num; j++)
-				{
-					long movementInputFileStreamPosition = theInputFileReader.BaseStream.Position;
-					SourceMdlMovement aMovement = new SourceMdlMovement();
-					aMovement.endframeIndex = theInputFileReader.ReadInt32();
-					aMovement.motionFlags = theInputFileReader.ReadInt32();
-					aMovement.v0 = theInputFileReader.ReadSingle();
-					aMovement.v1 = theInputFileReader.ReadSingle();
-					aMovement.angle = theInputFileReader.ReadSingle();
-					aMovement.vector = new SourceVector();
-					aMovement.vector.x = theInputFileReader.ReadSingle();
-					aMovement.vector.y = theInputFileReader.ReadSingle();
-					aMovement.vector.z = theInputFileReader.ReadSingle();
-					aMovement.position = new SourceVector();
-					aMovement.position.x = theInputFileReader.ReadSingle();
-					aMovement.position.y = theInputFileReader.ReadSingle();
-					aMovement.position.z = theInputFileReader.ReadSingle();
-					anAnimationDesc.theMovements.Add(aMovement);
-				}
-			}
+				endframeIndex = theInputFileReader.ReadInt32(),
+				motionFlags = theInputFileReader.ReadInt32(),
+				v0 = ReadPoseValue(),
+				v1 = ReadPoseValue(),
+				angle = ReadPoseValue(),
+				vector = new SourceVector(ReadPoseValue(), ReadPoseValue(), ReadPoseValue()),
+				position = new SourceVector(ReadPoseValue(), ReadPoseValue(), ReadPoseValue())
+			};
+			desc.theMovements.Add(move);
 		}
 	}
 
-	protected long ReadLocalHierarchies(long animInputFileStreamPosition, SourceMdlAnimationDesc49 anAnimationDesc)
+	private float ReadPoseValue()
+	{
+		float value = theInputFileReader.ReadSingle();
+		if (!float.IsFinite(value)) throw new InvalidDataException("Non-finite pose value.");
+		return value;
+	}
+
+	protected void ReadLocalHierarchies(long animInputFileStreamPosition, SourceMdlAnimationDesc49 anAnimationDesc, long blockEnd)
 	{
 		checked
 		{
 			if (anAnimationDesc.localHierarchyCount > 0)
 			{
-				theInputFileReader.BaseStream.Seek(animInputFileStreamPosition + anAnimationDesc.localHierarchyOffset, SeekOrigin.Begin);
+				theInputFileReader.BaseStream.Position = AnimationTable(animInputFileStreamPosition,
+					anAnimationDesc.localHierarchyOffset, anAnimationDesc.localHierarchyCount, 48, blockEnd);
 				anAnimationDesc.theLocalHierarchies = new List<SourceMdlLocalHierarchy>();
 				int num = anAnimationDesc.localHierarchyCount - 1;
 				for (int j = 0; j <= num; j++)
 				{
-					long localHieararchyInputFileStreamPosition = theInputFileReader.BaseStream.Position;
+					long hierarchyStart = theInputFileReader.BaseStream.Position;
 					SourceMdlLocalHierarchy aLocalHierarchy = new SourceMdlLocalHierarchy();
 					aLocalHierarchy.boneIndex = theInputFileReader.ReadInt32();
 					aLocalHierarchy.boneNewParentIndex = theInputFileReader.ReadInt32();
-					aLocalHierarchy.startInfluence = theInputFileReader.ReadSingle();
-					aLocalHierarchy.peakInfluence = theInputFileReader.ReadSingle();
-					aLocalHierarchy.tailInfluence = theInputFileReader.ReadSingle();
-					aLocalHierarchy.endInfluence = theInputFileReader.ReadSingle();
+					int bones = theMdlFileData.theBones.Count;
+					ModelIntegrity.Index(aLocalHierarchy.boneIndex, bones, "local hierarchy bone");
+					if (aLocalHierarchy.boneNewParentIndex != -1)
+						ModelIntegrity.Index(aLocalHierarchy.boneNewParentIndex, bones, "local hierarchy parent");
+					aLocalHierarchy.startInfluence = ReadPoseValue();
+					aLocalHierarchy.peakInfluence = ReadPoseValue();
+					aLocalHierarchy.tailInfluence = ReadPoseValue();
+					aLocalHierarchy.endInfluence = ReadPoseValue();
 					aLocalHierarchy.startFrameIndex = theInputFileReader.ReadInt32();
 					aLocalHierarchy.localAnimOffset = theInputFileReader.ReadInt32();
 					int num2 = aLocalHierarchy.unused.Length - 1;
@@ -1434,14 +1279,16 @@ internal class SourceMdlFile49
 					{
 						aLocalHierarchy.unused[x] = theInputFileReader.ReadInt32();
 					}
+					if (aLocalHierarchy.localAnimOffset != 0)
+					{
+						long next = theInputFileReader.BaseStream.Position;
+						int frames = InfluenceFrames(anAnimationDesc.frameCount, aLocalHierarchy.startInfluence, aLocalHierarchy.endInfluence);
+						aLocalHierarchy.theLocalAnims = [ReadCorrection(hierarchyStart, aLocalHierarchy.localAnimOffset, frames, blockEnd)];
+						theInputFileReader.BaseStream.Position = next;
+					}
 					anAnimationDesc.theLocalHierarchies.Add(aLocalHierarchy);
 				}
-				long fileOffsetEnd = theInputFileReader.BaseStream.Position - 1;
-				FileManager.Align(theInputFileReader, fileOffsetEnd, 4);
-				return theInputFileReader.BaseStream.Position - 1;
 			}
-			long ReadLocalHierarchies = default;
-			return ReadLocalHierarchies;
 		}
 	}
 
@@ -1533,6 +1380,25 @@ internal class SourceMdlFile49
 					}
 					while (x2 <= 6);
 				}
+				if (aSeqDesc.groupSize[0] < 0 || aSeqDesc.groupSize[1] < 0 || aSeqDesc.blendCount < 0)
+					throw new InvalidDataException("Negative sequence blend count.");
+				if (theMdlFileData.version <= 49)
+				{
+					if (aSeqDesc.autoLayerCount > 0 && aSeqDesc.autoLayerOffset <= 0 ||
+						aSeqDesc.blendCount > 0 && aSeqDesc.animIndexOffset <= 0 ||
+						aSeqDesc.ikLockCount > 0 && aSeqDesc.ikLockOffset == 0 || aSeqDesc.weightOffset < 0)
+						throw new InvalidDataException("Invalid sequence table offset.");
+					ModelIntegrity.Range(seqInputFileStreamPosition + aSeqDesc.ikLockOffset,
+						aSeqDesc.ikLockCount, 32, theMdlFileData.fileSize, minimumStart: 408);
+					if (aSeqDesc.weightOffset != 0)
+						ModelIntegrity.Range(seqInputFileStreamPosition + aSeqDesc.weightOffset, theMdlFileData.boneCount, 4, theMdlFileData.fileSize);
+					if (aSeqDesc.poseKeyOffset != 0)
+						ModelIntegrity.Range(seqInputFileStreamPosition + aSeqDesc.poseKeyOffset,
+							(long)aSeqDesc.groupSize[0] + aSeqDesc.groupSize[1], 4, theMdlFileData.fileSize);
+				}
+				ModelIntegrity.Range(seqInputFileStreamPosition + aSeqDesc.autoLayerOffset, aSeqDesc.autoLayerCount, 24, theMdlFileData.fileSize);
+				ModelIntegrity.Range(seqInputFileStreamPosition + aSeqDesc.animIndexOffset,
+					(long)aSeqDesc.groupSize[0] * aSeqDesc.groupSize[1], 2, theMdlFileData.fileSize);
 				theMdlFileData.theSequenceDescs.Add(aSeqDesc);
 				long inputFileStreamPosition = theInputFileReader.BaseStream.Position;
 				if (aSeqDesc.nameOffset != 0)
@@ -1609,7 +1475,7 @@ internal class SourceMdlFile49
 			for (int j = 0; j <= num; j++)
 			{
 				long poseKeyInputFileStreamPosition = theInputFileReader.BaseStream.Position;
-				double aPoseKey = theInputFileReader.ReadSingle();
+				double aPoseKey = ReadPoseValue();
 				aSeqDesc.thePoseKeys.Add(aPoseKey);
 			}
 		}
@@ -1702,8 +1568,7 @@ internal class SourceMdlFile49
 			int num = theMdlFileData.boneCount - 1;
 			for (int j = 0; j <= num; j++)
 			{
-				long weightListInputFileStreamPosition = theInputFileReader.BaseStream.Position;
-				double anAnimBoneWeight = theInputFileReader.ReadSingle();
+				double anAnimBoneWeight = ReadPoseValue();
 				aSeqDesc.theBoneWeights.Add(anAnimBoneWeight);
 				if (anAnimBoneWeight != 1.0)
 				{
@@ -1726,8 +1591,8 @@ internal class SourceMdlFile49
 				long lockInputFileStreamPosition = theInputFileReader.BaseStream.Position;
 				SourceMdlIkLock anIkLock = new SourceMdlIkLock();
 				anIkLock.chainIndex = theInputFileReader.ReadInt32();
-				anIkLock.posWeight = theInputFileReader.ReadSingle();
-				anIkLock.localQWeight = theInputFileReader.ReadSingle();
+				anIkLock.posWeight = ReadPoseValue();
+				anIkLock.localQWeight = ReadPoseValue();
 				anIkLock.flags = theInputFileReader.ReadInt32();
 				int num2 = anIkLock.unused.Length - 1;
 				for (int x = 0; x <= num2; x++)
@@ -1923,6 +1788,7 @@ internal class SourceMdlFile49
 				aBodyPart.modelCount = theInputFileReader.ReadInt32();
 				aBodyPart.@base = theInputFileReader.ReadInt32();
 				aBodyPart.modelOffset = theInputFileReader.ReadInt32();
+				ModelIntegrity.Range(bodyPartInputFileStreamPosition + aBodyPart.modelOffset, aBodyPart.modelCount, 148, theMdlFileData.fileSize);
 				theMdlFileData.theBodyParts.Add(aBodyPart);
 				long inputFileStreamPosition = theInputFileReader.BaseStream.Position;
 				if (aBodyPart.nameOffset != 0)
@@ -1982,6 +1848,7 @@ internal class SourceMdlFile49
 					x++;
 				}
 				while (x <= 7);
+				ModelIntegrity.Range(modelInputFileStreamPosition + aModel.meshOffset, aModel.meshCount, 116, theMdlFileData.fileSize);
 				aBodyPart.theModels.Add(aModel);
 				long inputFileStreamPosition = theInputFileReader.BaseStream.Position;
 				ReadEyeballs(modelInputFileStreamPosition, aModel);

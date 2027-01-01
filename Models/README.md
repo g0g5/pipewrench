@@ -7,8 +7,9 @@ under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).
 Modified by the Pipewrench contributors and distributed under the same license.
 
 The port retains Crowbar’s version-specific layout and reconstruction code.
-`ModelHandler` groups GoldSrc companions and dispatches by the stored MDL version.
-`SourceModel.cs` selects and checks dependencies and sends each output through
+`ModelHandler` groups GoldSrc companions. The [shared reader](../Shared/Models/)
+dispatches by MDL version, reads the model, and checks its dependencies.
+`SourceModel.cs` binds the resulting data to the writers and sends each output through
 `AssetTask.Write`. QC generation allocates names used by the other writers, so
 preview runs the QC writer against a null stream. `StudioDefaults` fixes the
 fresh-install conversion options for this synchronous pipeline.

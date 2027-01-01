@@ -12,11 +12,9 @@ internal abstract partial class SourceModel
 
 	protected SourceMdlFileDataBase theMdlFileDataGeneric;
 
-	protected SourceFileData theAniFileDataGeneric;
-
 	protected SourcePhyFileData thePhyFileDataGeneric;
 
-	protected BinaryReader theInputFileReader;
+	protected abstract void Bind(StudioModel model);
 
 	protected StreamWriter theOutputFileTextWriter;
 
@@ -107,34 +105,6 @@ internal abstract partial class SourceModel
 		return;
 	}
 
-	protected virtual void ReadAniFile_Internal()
-	{
-	}
-
-	protected virtual void ReadMdlFile_Internal()
-	{
-	}
-
-	protected virtual void ReadPhyFile_Internal()
-	{
-	}
-
-	protected virtual void ReadSequenceGroupMdlFile(int sequenceGroupIndex)
-	{
-	}
-
-	protected virtual void ReadTextureMdlFile_Internal()
-	{
-	}
-
-	protected virtual void ReadVtxFile_Internal()
-	{
-	}
-
-	protected virtual void ReadVvdFile_Internal()
-	{
-	}
-
 	protected virtual void WriteQcFile()
 	{
 	}
@@ -163,7 +133,4 @@ internal abstract partial class SourceModel
 	{
 	}
 
-	protected virtual void ReadMdlFileHeader_Internal()
-	{
-	}
 }

@@ -1,61 +1,50 @@
 #nullable disable
-using System;
 using System.IO;
-using Microsoft.VisualBasic.CompilerServices;
 
 namespace Pipewrench.Assets.Studio;
 
 internal class SourceAniFile49 : SourceMdlFile49
 {
-	protected SourceMdlFileData49 theRealMdlFileData;
+	private readonly SourceMdlFileData49 main;
 
-	public SourceAniFile49(BinaryReader aniFileReader, SourceFileData aniFileData, SourceFileData mdlFileData)
+	public SourceAniFile49(BinaryReader aniFileReader, SourceMdlFileData49 aniFileData, SourceMdlFileData49 mdlFileData)
 	{
 		theInputFileReader = aniFileReader;
-		theMdlFileData = (SourceMdlFileData49)aniFileData;
-		theRealMdlFileData = (SourceMdlFileData49)mdlFileData;
-		theMdlFileData.theBones = theRealMdlFileData.theBones;
+		theMdlFileData = aniFileData;
+		main = mdlFileData;
+		theMdlFileData.theBones = main.theBones;
 	}
 
 	public void ReadAnimationAniBlocks()
 	{
-		if (theRealMdlFileData.theAnimationDescs == null)
+		foreach (var desc in main.theAnimationDescs ?? [])
 		{
-			return;
-		}
-		checked
-		{
-			foreach (SourceMdlAnimationDesc49 anAnimationDesc in theRealMdlFileData.theAnimationDescs)
+			if (desc.theSections is { Count: > 0 } sections)
 			{
+				for (int i = 0; i < sections.Count; i++)
 				{
-					long animBlockInputFileStreamPosition = theRealMdlFileData.theAnimBlocks[anAnimationDesc.animBlock].dataStart;
-					if (anAnimationDesc.theSections != null && anAnimationDesc.theSections.Count > 0)
-					{
-						int sectionCount = anAnimationDesc.theSections.Count;
-						int num = sectionCount - 1;
-						for (int sectionIndex = 0; sectionIndex <= num; sectionIndex++)
-						{
-							SourceMdlAnimationSection section = anAnimationDesc.theSections[sectionIndex];
-							if (section.animBlock > 0)
-							{
-								int sectionFrameCount = ((sectionIndex >= sectionCount - 2) ? (anAnimationDesc.frameCount - (sectionCount - 2) * anAnimationDesc.sectionFrameCount) : anAnimationDesc.sectionFrameCount);
-								animBlockInputFileStreamPosition = theRealMdlFileData.theAnimBlocks[section.animBlock].dataStart;
-								ReadAnimationFrames(animBlockInputFileStreamPosition + section.animOffset, anAnimationDesc, sectionFrameCount, sectionIndex, (sectionIndex >= sectionCount - 2) | (anAnimationDesc.frameCount == (sectionIndex + 1) * anAnimationDesc.sectionFrameCount));
-							}
-						}
-					}
-					else if (anAnimationDesc.animBlock > 0)
-					{
-						int sectionIndex = 0;
-						ReadAnimationFrames(animBlockInputFileStreamPosition + anAnimationDesc.animOffset, anAnimationDesc, anAnimationDesc.frameCount, sectionIndex, lastSectionIsBeingRead: true);
-					}
-					if (theMdlFileData.version != 44 && anAnimationDesc.animBlock > 0)
-					{
-						ReadMdlIkRules(animBlockInputFileStreamPosition + anAnimationDesc.animblockIkRuleOffset, anAnimationDesc);
-						ReadLocalHierarchies(animBlockInputFileStreamPosition, anAnimationDesc);
-					}
+					var section = sections[i];
+					if (section.animBlock > 0) ReadExternal(desc, i, section.animBlock, section.animOffset);
 				}
 			}
+			else if (desc.animBlock > 0)
+			{
+				ReadExternal(desc, 0, desc.animBlock, desc.animOffset);
+			}
+
+			if (main.version == 44 || desc.animBlock <= 0) continue;
+			// IK and local hierarchy data belong to the descriptor's block. Its
+			// index can differ from every section's, and offset zero is valid.
+			var block = main.theAnimBlocks[desc.animBlock];
+			ReadMdlIkRules(block.dataStart, desc, block.dataEnd);
+			ReadLocalHierarchies(block.dataStart, desc, block.dataEnd);
 		}
+	}
+
+	private void ReadExternal(SourceMdlAnimationDesc49 desc, int index, int blockIndex, int offset)
+	{
+		var block = main.theAnimBlocks[blockIndex];
+		if (offset < 0) throw new InvalidDataException("Negative ANI section offset.");
+		ReadSection(desc, index, (long)block.dataStart + offset, block.dataEnd);
 	}
 }

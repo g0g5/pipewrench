@@ -8,7 +8,7 @@ internal sealed class ModelHandler : IAssetHandler
 
     public IEnumerable<string> CompanionCandidates(string source)
     {
-        foreach (var suffix in SourceModel.VtxExtensions.Union(SourceModel.LegacyVtxExtensions))
+        foreach (var suffix in StudioReader.VtxExtensions.Union(StudioReader.LegacyVtxExtensions))
             yield return Path.ChangeExtension(source, suffix);
         yield return Path.ChangeExtension(source, ".ani");
         yield return Path.ChangeExtension(source, ".phy");
@@ -35,7 +35,7 @@ internal sealed class ModelHandler : IAssetHandler
                 reader.BaseStream.Position = 0;
                 var header = new SourceMdlFileData10();
                 new SourceMdlFile10(reader, header).ReadMdlHeader();
-                if (SourceModel.IsTextureFile(header))
+                if (StudioReader.IsTextureFile(header))
                     textures.Add(path);
                 else
                     models.Add((path, header));
@@ -47,8 +47,8 @@ internal sealed class ModelHandler : IAssetHandler
         }
         foreach (var (path, header) in models)
         {
-            if (!SourceModel.ValidGoldHeader(header)) continue;
-            foreach (var (file, group) in SourceModel.GoldCompanions(path, header))
+            if (!StudioReader.ValidGoldHeader(header)) continue;
+            foreach (var (file, group) in StudioReader.GoldCompanions(path, header))
                 if ((group == 0 ? textures : sequences).Contains(file)) dependencies.Add(file);
         }
         return files.Where(file => !dependencies.Contains(file));
@@ -58,32 +58,32 @@ internal sealed class ModelHandler : IAssetHandler
     {
         string path = task.Source;
         using var reader = new BinaryReader(File.OpenRead(path), System.Text.Encoding.ASCII);
-        if (reader.BaseStream.Length < 8 || reader.ReadUInt32() != 0x54534449) // IDST
+        if (StudioReader.ReadVersion(reader) is not int version)
         {
             task.Error("invalid_mdl_header", path, "Expected an IDST model header.");
             return;
         }
-        int version = reader.ReadInt32();
         task.Version = version;
-        SourceModel? model = version switch
-        {
-            6 => new SourceModel06(path, version),
-            10 => new SourceModel10(path, version),
-            2531 => new SourceModel2531(path, version),
-            >= 27 and <= 31 => new SourceModel31(path, version),
-            32 => new SourceModel32(path, version),
-            35 or 36 => new SourceModel36(path, version),
-            37 => new SourceModel37(path, version),
-            >= 44 and <= 49 or >= 54 and <= 56 or 58 or 59 => new SourceModel49(path, version),
-            52 => new SourceModel52(path, version),
-            53 => new SourceModel53(path, version),
-            _ => null
-        };
-        if (model is null)
+        var data = StudioReader.Read(reader, version, path, file => File.Exists(file) ? File.OpenRead(file) : null, task.Token);
+        if (data == null)
         {
             task.Error("unsupported_mdl_version", path, $"Unsupported MDL version {version}.");
             return;
         }
-        model.Decompile(task, reader);
+        SourceModel writer = data.Mdl switch
+        {
+            SourceMdlFileData06 => new SourceModel06(path, version),
+            SourceMdlFileData10 => new SourceModel10(path, version),
+            SourceMdlFileData2531 => new SourceModel2531(path, version),
+            SourceMdlFileData31 => new SourceModel31(path, version),
+            SourceMdlFileData32 => new SourceModel32(path, version),
+            SourceMdlFileData36 => new SourceModel36(path, version),
+            SourceMdlFileData37 => new SourceModel37(path, version),
+            SourceMdlFileData49 => new SourceModel49(path, version),
+            SourceMdlFileData52 => new SourceModel52(path, version),
+            SourceMdlFileData53 => new SourceModel53(path, version),
+            _ => throw new InvalidDataException("No converter for this model.")
+        };
+        writer.Decompile(task, data);
     }
 }

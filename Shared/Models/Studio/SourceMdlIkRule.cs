@@ -61,6 +61,8 @@ internal class SourceMdlIkRule
 
 	public SourceMdlCompressedIkError theCompressedIkError;
 
+	public System.Collections.Generic.List<SourceMdlIkError37> theIkErrors;
+
 	public const int IK_SELF = 1;
 
 	public const int IK_WORLD = 2;

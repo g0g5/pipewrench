@@ -367,6 +367,9 @@ internal class SourceMdlFile10
 				{
 					continue;
 				}
+				// Group 0 follows the IDST header. External groups use the shorter IDSQ header.
+				ModelIntegrity.Range(aSequence.animOffset, (long)aSequence.blendCount * theMdlFileData.theBones.Count,
+					12, theMdlFileData.fileSize, minimumStart: sequenceGroupIndex == 0 ? 244 : 76);
 				theInputFileReader.BaseStream.Seek(aSequence.animOffset, SeekOrigin.Begin);
 				aSequence.theAnimations = new List<SourceMdlAnimation10>();
 				int num2 = aSequence.blendCount - 1;
@@ -621,10 +624,9 @@ internal class SourceMdlFile10
 				SourceMdlAnimationValue10 animValue = new SourceMdlAnimationValue10();
 				animValue.value = theInputFileReader.ReadInt16();
 				byte currentTotal = animValue.total;
-				if (currentTotal == 0)
-				{
-					break;
-				}
+				if (currentTotal == 0 || animValue.valid == 0 || animValue.valid > currentTotal ||
+					theInputFileReader.BaseStream.Position + animValue.valid * 2 > theMdlFileData.fileSize)
+					throw new InvalidDataException("Invalid GoldSrc animation run.");
 				frameCountRemainingToBeChecked -= currentTotal;
 				animValues.Add(animValue);
 				byte validCount = animValue.valid;
@@ -844,17 +846,16 @@ internal class SourceMdlFile10
 	{
 		checked
 		{
-			theInputFileReader.BaseStream.Seek(aTexture.dataOffset, SeekOrigin.Begin);
-			if (aTexture.width == 0 || aTexture.height == 0 ||
-				(ulong)aTexture.width * aTexture.height + 768 + aTexture.dataOffset > (ulong)theInputFileReader.BaseStream.Length)
-				throw new InvalidDataException("Invalid texture dimensions or data offset.");
-			aTexture.theData = new List<byte>((int)(aTexture.width * aTexture.height));
-			long num = unchecked((long)checked(aTexture.width * aTexture.height)) + 768L - 1;
-			for (long byteIndex = 0L; byteIndex <= num; byteIndex++)
-			{
-				byte data = theInputFileReader.ReadByte();
-				aTexture.theData.Add(data);
-			}
+			long end = Math.Min(theMdlFileData.fileSize, theInputFileReader.BaseStream.Length);
+			long available = end - aTexture.dataOffset - 768;
+			ulong pixels = (ulong)aTexture.width * aTexture.height;
+			if (theMdlFileData.textureDataOffset < 244 || aTexture.dataOffset < theMdlFileData.textureDataOffset ||
+				available < 0 || pixels == 0 || pixels > (ulong)available)
+				throw new InvalidDataException("GoldSrc pixels or palette outside the declared texture data.");
+			theInputFileReader.BaseStream.Position = aTexture.dataOffset;
+			int count = (int)pixels + 768;
+			aTexture.theData = new List<byte>(count);
+			for (int i = 0; i < count; i++) aTexture.theData.Add(theInputFileReader.ReadByte());
 		}
 	}
 }

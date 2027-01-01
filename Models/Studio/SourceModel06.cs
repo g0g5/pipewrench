@@ -10,7 +10,10 @@ internal class SourceModel06 : SourceModel
 {
 	private SourceMdlFileData06 theMdlFileData;
 
-	internal override bool ContainsMesh => theMdlFileData.theBodyParts?.Any(part => part.theModels?.Any(model => model.meshCount > 0) == true) == true;
+	protected override void Bind(StudioModel model)
+	{
+		theMdlFileData = (SourceMdlFileData06)model.Mdl;
+	}
 
 	public override bool HasMeshData => theMdlFileData.theBones is { Count: > 0 };
 
@@ -97,37 +100,6 @@ internal class SourceModel06 : SourceModel
 			}
 			return;
 		}
-	}
-
-	protected override void ReadMdlFileHeader_Internal()
-	{
-		if (theMdlFileData == null)
-		{
-			theMdlFileData = new SourceMdlFileData06();
-			theMdlFileDataGeneric = theMdlFileData;
-		}
-		SourceMdlFile06 mdlFile = new SourceMdlFile06(theInputFileReader, theMdlFileData);
-		mdlFile.ReadMdlHeader();
-	}
-
-	protected override void ReadMdlFile_Internal()
-	{
-		if (theMdlFileData == null)
-		{
-			theMdlFileData = new SourceMdlFileData06();
-			theMdlFileDataGeneric = theMdlFileData;
-		}
-		SourceMdlFile06 mdlFile = new SourceMdlFile06(theInputFileReader, theMdlFileData);
-		mdlFile.ReadMdlHeader();
-		mdlFile.ReadBones();
-		mdlFile.ReadBoneControllers();
-		mdlFile.ReadSequences();
-		mdlFile.ReadAnimations();
-		mdlFile.ReadBodyParts();
-		mdlFile.ReadTextures();
-		mdlFile.ReadSkins();
-		if (HasBoneAnimationData) mdlFile.GetBoneDataFromFirstSequenceFirstFrame();
-		if (theMdlFileData.theBones != null) mdlFile.BuildBoneTransforms();
 	}
 
 	protected override void WriteQcFile()

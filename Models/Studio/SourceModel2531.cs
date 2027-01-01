@@ -10,7 +10,11 @@ internal class SourceModel2531 : SourceModel10
 {
 	private SourceMdlFileData2531 theMdlFileData;
 
-	internal override bool ContainsMesh => theMdlFileData.theBodyParts?.Any(part => part.theModels?.Any(model => model.meshCount > 0) == true) == true;
+	protected override void Bind(StudioModel model)
+	{
+		theMdlFileData = (SourceMdlFileData2531)model.Mdl;
+		theVtxFileData = (SourceVtxFileData107)model.Vtx;
+	}
 
 	private SourceVtxFileData107 theVtxFileData;
 
@@ -84,78 +88,6 @@ internal class SourceModel2531 : SourceModel10
 		{
 			WriteVertexAnimationVtaFile(null);
 		});
-	}
-
-	protected override void ReadMdlFileHeader_Internal()
-	{
-		if (theMdlFileData == null)
-		{
-			theMdlFileData = new SourceMdlFileData2531();
-			theMdlFileDataGeneric = theMdlFileData;
-		}
-		SourceMdlFile2531 mdlFile = new SourceMdlFile2531(theInputFileReader, theMdlFileData);
-		mdlFile.ReadMdlHeader();
-	}
-
-	protected override void ReadMdlFile_Internal()
-	{
-		if (theMdlFileData == null)
-		{
-			theMdlFileData = new SourceMdlFileData2531();
-			theMdlFileDataGeneric = theMdlFileData;
-		}
-		SourceMdlFile2531 mdlFile = new SourceMdlFile2531(theInputFileReader, theMdlFileData);
-		mdlFile.ReadMdlHeader();
-		mdlFile.ReadBones();
-		mdlFile.ReadBoneControllers();
-		mdlFile.ReadAttachments();
-		mdlFile.ReadHitboxSets();
-		mdlFile.ReadSurfaceProp();
-		mdlFile.ReadSequenceGroups();
-		mdlFile.ReadSequences();
-		mdlFile.ReadLocalAnimationDescs();
-		mdlFile.ReadFlexDescs();
-		mdlFile.ReadBodyParts();
-		mdlFile.ReadFlexControllers();
-		mdlFile.ReadFlexRules();
-		mdlFile.ReadPoseParamDescs();
-		mdlFile.ReadTextures();
-		mdlFile.ReadTexturePaths();
-		mdlFile.ReadSkins();
-		mdlFile.ReadIncludeModels();
-		mdlFile.CreateFlexFrameList();
-	}
-
-	protected override void ReadPhyFile_Internal()
-	{
-		if (thePhyFileDataGeneric == null)
-		{
-			thePhyFileDataGeneric = new SourcePhyFileData();
-		}
-		SourcePhyFile phyFile = new SourcePhyFile(theInputFileReader, thePhyFileDataGeneric, 0L);
-		phyFile.ReadSourcePhyHeader();
-		if (thePhyFileDataGeneric.solidCount > 0)
-		{
-			phyFile.ReadSourceCollisionData();
-			phyFile.CalculateVertexNormals();
-			phyFile.ReadSourcePhysCollisionModels();
-			phyFile.ReadSourcePhyRagdollConstraintDescs();
-			phyFile.ReadSourcePhyCollisionRules();
-			phyFile.ReadSourcePhyEditParamsSection();
-			phyFile.ReadCollisionTextSection();
-		}
-	}
-
-	protected override void ReadVtxFile_Internal()
-	{
-		var data = new SourceVtxFileData107();
-		SourceVtxFile107 vtxFile = new SourceVtxFile107(theInputFileReader, data);
-		vtxFile.ReadSourceVtxHeader();
-		if (data.lodCount <= 0 || data.lodCount > SourceConstants.MAX_NUM_LODS || data.bodyPartCount != theMdlFileData.bodyPartCount)
-			throw new InvalidDataException("Invalid VTX LOD or body part count.");
-		vtxFile.ReadSourceVtxBodyParts();
-		VtxIntegrity.Validate(data, theMdlFileData.theBodyParts);
-		theVtxFileData = data;
 	}
 
 	protected override void WriteQcFile()

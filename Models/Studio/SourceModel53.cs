@@ -10,7 +10,13 @@ internal class SourceModel53 : SourceModel49
 {
 	private SourceMdlFileData53 theMdlFileData;
 
-	internal override bool ContainsMesh => theMdlFileData.theBodyParts?.Any(part => part.theModels?.Any(model => model.meshCount > 0) == true) == true;
+	protected override void Bind(StudioModel model)
+	{
+		theMdlFileData = (SourceMdlFileData53)model.Mdl;
+		theVtxFileData = (SourceVtxFileData07)model.Vtx;
+		theVvdFileData49 = model.Vvd;
+		Common.ProcessTexturePaths(theMdlFileData.theTexturePaths, theMdlFileData.theTextures, theMdlFileData.theModifiedTexturePaths, theMdlFileData.theModifiedTextureFileNames);
+	}
 
 	private SourceVtxFileData07 theVtxFileData;
 
@@ -72,100 +78,6 @@ internal class SourceModel53 : SourceModel49
 		}
 	}
 
-	protected override void ReadMdlFile_Internal()
-	{
-		if (theMdlFileData == null)
-		{
-			theMdlFileData = new SourceMdlFileData53();
-			theMdlFileDataGeneric = theMdlFileData;
-		}
-		SourceMdlFile53 mdlFile = new SourceMdlFile53(theInputFileReader, theMdlFileData);
-		theMdlFileData.theSectionFrameCount = 0;
-		theMdlFileData.theModelCommandIsUsed = false;
-		theMdlFileData.theProceduralBonesCommandIsUsed = false;
-		mdlFile.ReadMdlHeader00("MDL File Header 00");
-		mdlFile.ReadMdlHeader01("MDL File Header 01");
-		mdlFile.ReadMayaStrings();
-		mdlFile.ReadBones();
-		mdlFile.ReadBoneControllers();
-		mdlFile.ReadAttachments();
-		mdlFile.ReadHitboxSets();
-		mdlFile.ReadBoneTableByName();
-		if (theMdlFileData.localAnimationCount > 0)
-		{
-			mdlFile.ReadLocalAnimationDescs();
-			mdlFile.ReadAnimationSections();
-			mdlFile.ReadAnimationMdlBlocks();
-		}
-		mdlFile.ReadSequenceDescs();
-		mdlFile.ReadLocalNodeNames();
-		mdlFile.ReadLocalNodes();
-		mdlFile.ReadBodyParts();
-		mdlFile.ReadIkChains();
-		mdlFile.ReadPoseParamDescs();
-		mdlFile.ReadModelGroups();
-		mdlFile.ReadRui();
-		mdlFile.ReadTexturePaths();
-		mdlFile.ReadTextures();
-		mdlFile.ReadSkinFamilies();
-		mdlFile.ReadKeyValues();
-		mdlFile.ReadBoneTransforms();
-		mdlFile.ReadLinearBoneTable();
-		mdlFile.ReadPerTriCollisionHeader();
-		if (theMdlFileData.phyOffset > 0)
-		{
-			mdlFile.SetReaderToPhyOffset();
-			ReadPhyFile_Internal();
-		}
-		mdlFile.CreateFlexFrameList();
-		Common.ProcessTexturePaths(theMdlFileData.theTexturePaths, theMdlFileData.theTextures, theMdlFileData.theModifiedTexturePaths, theMdlFileData.theModifiedTextureFileNames);
-	}
-
-	protected override void ReadPhyFile_Internal()
-	{
-		if (thePhyFileDataGeneric == null)
-		{
-			thePhyFileDataGeneric = new SourcePhyFileData();
-		}
-		SourcePhyFile phyFile = new SourcePhyFile(theInputFileReader, thePhyFileDataGeneric, checked(theMdlFileData.phyOffset + theMdlFileData.phySize));
-		phyFile.ReadSourcePhyHeader();
-		if (thePhyFileDataGeneric.solidCount > 0)
-		{
-			phyFile.ReadSourceCollisionData();
-			phyFile.CalculateVertexNormals();
-			phyFile.ReadSourcePhysCollisionModels();
-			phyFile.ReadSourcePhyRagdollConstraintDescs();
-			phyFile.ReadSourcePhyCollisionRules();
-			phyFile.ReadSourcePhyEditParamsSection();
-			phyFile.ReadCollisionTextSection();
-		}
-	}
-
-	protected override void ReadVtxFile_Internal()
-	{
-		var data = new SourceVtxFileData07();
-		var vtxFile = new SourceVtxFile07(theInputFileReader, data, theInputFileReader.BaseStream.Position);
-		vtxFile.ReadSourceVtxHeader();
-		if (data.lodCount <= 0 || data.lodCount > SourceConstants.MAX_NUM_LODS || data.bodyPartCount != theMdlFileData.bodyPartCount)
-			throw new InvalidDataException("Invalid VTX LOD or body part count.");
-		vtxFile.ReadSourceVtxBodyParts();
-		vtxFile.ReadSourceVtxMaterialReplacementLists();
-		VtxIntegrity.Validate(data, theMdlFileData.theBodyParts);
-		theVtxFileData = data;
-	}
-
-	protected override void ReadVvdFile_Internal()
-	{
-		if (theVvdFileData49 == null)
-		{
-			theVvdFileData49 = new SourceVvdFileData04();
-		}
-		SourceVvdFile04 vvdFile = new SourceVvdFile04(theInputFileReader, theVvdFileData49, theInputFileReader.BaseStream.Position);
-		vvdFile.ReadSourceVvdHeader();
-		vvdFile.ReadVertexes();
-		vvdFile.ReadFixups();
-	}
-
 	protected override void WriteQcFile()
 	{
 		SourceQcFile53 qcFile = new SourceQcFile53(theOutputFileTextWriter, theQcPathFileName, theMdlFileData, theVtxFileData, thePhyFileDataGeneric, theName);
@@ -203,18 +115,6 @@ internal class SourceModel53 : SourceModel49
 		qcFile.WriteGroup("animation", qcFile.WriteGroupAnimation, includeLineIsCommented: false, includeLineIsIndented: false);
 		qcFile.WriteGroup("collision", qcFile.WriteGroupCollision, includeLineIsCommented: false, includeLineIsIndented: false);
 		qcFile.WriteKeyValues(theMdlFileData.theKeyValuesText, "$KeyValues");
-	}
-
-	protected override void ReadMdlFileHeader_Internal()
-	{
-		if (theMdlFileData == null)
-		{
-			theMdlFileData = new SourceMdlFileData53();
-			theMdlFileDataGeneric = theMdlFileData;
-		}
-		SourceMdlFile53 mdlFile = new SourceMdlFile53(theInputFileReader, theMdlFileData);
-		mdlFile.ReadMdlHeader00("MDL File Header 00");
-		mdlFile.ReadMdlHeader01("MDL File Header 01");
 	}
 
 	protected override void WriteMeshSmdFiles(string modelOutputPath, int lodStartIndex, int lodStopIndex)

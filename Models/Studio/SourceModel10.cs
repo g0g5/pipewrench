@@ -10,9 +10,12 @@ internal class SourceModel10 : SourceModel06
 {
 	private SourceMdlFileData10 theMdlFileData;
 
-	internal override bool ContainsMesh => theMdlFileData.theBodyParts?.Any(part => part.theModels?.Any(model => model.meshCount > 0) == true) == true;
-
-	private List<SourceMdlFileData10> theSequenceGroupMdlFileDatas10;
+	protected override void Bind(StudioModel model)
+	{
+		theMdlFileData = (SourceMdlFileData10)model.Mdl;
+		theTextureMdlFileData10 = model.Texture;
+		theExternalTexturesAreUsed = model.Texture != null;
+	}
 
 	private SourceMdlFileData10 theTextureMdlFileData10;
 
@@ -123,75 +126,6 @@ internal class SourceModel10 : SourceModel06
 			smdFile.WriteNodesSection();
 			smdFile.WriteSkeletonSectionForAnimation(aSequence, blendIndex);
 		});
-	}
-
-	protected override void ReadMdlFileHeader_Internal()
-	{
-		if (theMdlFileData == null)
-		{
-			theMdlFileData = new SourceMdlFileData10();
-			theMdlFileDataGeneric = theMdlFileData;
-		}
-		SourceMdlFile10 mdlFile = new SourceMdlFile10(theInputFileReader, theMdlFileData);
-		mdlFile.ReadMdlHeader();
-	}
-
-	protected override void ReadMdlFile_Internal()
-	{
-		if (theMdlFileData == null)
-		{
-			theMdlFileData = new SourceMdlFileData10();
-			theMdlFileDataGeneric = theMdlFileData;
-		}
-		theMdlFileData.theFileName = theName;
-		SourceMdlFile10 mdlFile = new SourceMdlFile10(theInputFileReader, theMdlFileData);
-		mdlFile.ReadMdlHeader();
-		mdlFile.ReadBones();
-		mdlFile.ReadBoneControllers();
-		mdlFile.ReadAttachments();
-		mdlFile.ReadHitboxes();
-		mdlFile.ReadSequences();
-		mdlFile.ReadSequenceGroups();
-		mdlFile.ReadTransitions();
-		mdlFile.ReadAnimations(0);
-		mdlFile.ReadBodyParts();
-		mdlFile.ReadTextures();
-		mdlFile.ReadSkins();
-		if (theMdlFileData.theBones != null) mdlFile.BuildBoneTransforms();
-	}
-
-	protected override void ReadSequenceGroupMdlFile(int sequenceGroupIndex)
-	{
-		if (theSequenceGroupMdlFileDatas10 == null)
-		{
-			theSequenceGroupMdlFileDatas10 = new List<SourceMdlFileData10>();
-		}
-		SourceMdlFileData10 aSequenceGroupMdlFileData10 = new SourceMdlFileData10();
-		aSequenceGroupMdlFileData10.theBones = theMdlFileData.theBones;
-		aSequenceGroupMdlFileData10.theSequences = theMdlFileData.theSequences;
-		SourceMdlFile10 sequenceGroupMdlFile = new SourceMdlFile10(theInputFileReader, aSequenceGroupMdlFileData10);
-		sequenceGroupMdlFile.ReadSequenceGroupMdlHeader();
-		theMdlFileData.theSequenceGroupFileHeaders[sequenceGroupIndex].theActualFileSize = aSequenceGroupMdlFileData10.theActualFileSize;
-		sequenceGroupMdlFile.ReadAnimations(sequenceGroupIndex);
-		theSequenceGroupMdlFileDatas10.Add(aSequenceGroupMdlFileData10);
-	}
-
-	protected override void ReadTextureMdlFile_Internal()
-	{
-		if (theTextureMdlFileData10 == null)
-		{
-			theTextureMdlFileData10 = new SourceMdlFileData10();
-		}
-		SourceMdlFile10 textureMdlFile = new SourceMdlFile10(theInputFileReader, theTextureMdlFileData10);
-		textureMdlFile.ReadMdlHeader();
-		if (!IsTextureFile(theTextureMdlFileData10))
-			throw new InvalidDataException("Expected a GoldSrc texture-only MDL.");
-		textureMdlFile.ReadTextures();
-		textureMdlFile.ReadSkins();
-		if (theMdlFileData.theTextures == null)
-		{
-			theExternalTexturesAreUsed = true;
-		}
 	}
 
 	protected override void WriteQcFile()
