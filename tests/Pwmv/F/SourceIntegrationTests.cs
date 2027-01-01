@@ -127,11 +127,12 @@ public sealed class SourceIntegrationTests
         var mdl = Source();
         Ints(mdl, 752 + 12, 0x4000);
         using var scene = SourceEntry.Load(ModelSet.Source(mdl));
-        Assert.Equal("backend_unsupported", scene.Describe(scene.Initial).Features["worldSpaceBlend"].Status.Reason);
+        Assert.True(scene.Describe(scene.Initial).Features["worldSpaceBlend"].Status.Available);
         var frame = scene.Evaluate(scene.Initial, default);
-        Assert.Contains(frame.Pose.Warnings, w => w.Code == "pose_incomplete" && w.Message.Contains("worldSpaceBlend"));
+        Assert.DoesNotContain(frame.Pose.Warnings, w => w.Code == "pose_incomplete");
         Assert.DoesNotContain(scene.Info.Warnings, w => w.Code == "pose_incomplete");
-        Assert.Contains(SourceEntry.Corners(frame), v => v.Position == new Vector3(-.5f, 2, 0));
+        // SDK WorldSpaceSlerp retains the root translation, cancelling the inverse bind.
+        Assert.Contains(SourceEntry.Corners(frame), v => v.Position == new Vector3(0, 2, 0));
     }
 
     [Fact]

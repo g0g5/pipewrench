@@ -1,3 +1,4 @@
+using System.Numerics;
 using Pipewrench.Assets.Studio;
 using Pwmv.Core.Contracts;
 using static Pipewrench.Assets.Studio.SourceMdlAnimationDesc49;
@@ -9,6 +10,9 @@ namespace Pwmv.Core.Source;
 // has no counterpart in this model.
 internal sealed record SourceGroup(string Path, ModelDocument Document, int[] Bones)
 {
+    internal int[] Sequences { get; } = new int[((SourceMdlFileData49)Document.Mdl).localSequenceCount];
+    internal int[] Poses { get; } = new int[((SourceMdlFileData49)Document.Mdl).localPoseParamaterCount];
+    internal int PoseIndex(int local) => (uint)local < Poses.Length ? Poses[local] : -1;
     internal SourceMdlFileData49 Mdl => (SourceMdlFileData49)Document.Mdl;
 }
 
@@ -20,6 +24,9 @@ internal sealed class SourceLibrary
     internal List<SourceGroup> Groups { get; } = [];
     internal List<SourceClip> Clips { get; } = [];
     internal List<SourceMdlPoseParamDesc> Parameters { get; } = [];
+    internal List<(SourceMdlAttachment Data, int Bone)> Attachments { get; } = [];
+    internal List<SourceMdlIkLock> AutoplayLocks { get; } = [];
+    internal Vector3[] Bends { get; private init; } = [];
     internal List<Dependency> Dependencies { get; } = [];
     internal List<Warning> Warnings { get; } = [];
     internal string? MissingInclude { get; private set; }
@@ -27,11 +34,14 @@ internal sealed class SourceLibrary
     internal static SourceLibrary Load(ModelDocument document, IResourceSet resources, IModelReader reader,
         CancellationToken token)
     {
-        SourceLibrary result = new();
         var root = (SourceMdlFileData49)document.Mdl;
+        SourceLibrary result = new() { Bends = new Vector3[root.ikChainCount] };
         var boneNames = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         for (int i = 0; i < root.boneCount; i++) boneNames.TryAdd(root.theBones[i].theName, i);
-        HashSet<string> parameters = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, int> parameters = new(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> attachments = new(StringComparer.OrdinalIgnoreCase);
+        HashSet<int> locks = [];
+        bool multiplayer = document.Info.Baseline == "sdk2013mp";
         Dictionary<string, int> labels = new(StringComparer.OrdinalIgnoreCase);
         HashSet<string> visited = new(StringComparer.OrdinalIgnoreCase);
         Stack<string> pending = new();
@@ -71,12 +81,49 @@ internal sealed class SourceLibrary
             if (!main) result.Dependencies.Add(new(path, current.Info.Origin));
             result.Dependencies.AddRange(current.Info.Dependencies);
             result.Warnings.AddRange(current.Info.Warnings.Where(w => main || w.Code != "unverified_format"));
-            foreach (var parameter in mdl.thePoseParamDescs ?? [])
-                if (main || !parameters.Contains(parameter.theName))
+            foreach (var a in mdl.theAttachments ?? [])
+            {
+                int bone = map[a.localBoneIndex];
+                if (bone < 0 || (!attachments.Add(a.theName) && !main)) continue;
+                result.Attachments.Add((a, bone));
+            }
+            // Animation includes can supply a preferred bend omitted by
+            // the root skeleton. Chain indices are shared for matching tables.
+            if (mdl.ikChainCount == result.Bends.Length)
+                for (int i = 0; i < mdl.ikChainCount; i++)
+                    if (result.Bends[i] == Vector3.Zero && mdl.theIkChains[i].theLinks is { Count: > 0 } links)
+                        result.Bends[i] = LocalTransform.Vector(links[0].idealBendingDirection);
+            foreach (var item in mdl.theIkLocks ?? [])
+                if (locks.Add(item.chainIndex)) result.AutoplayLocks.Add(item);
+
+            // The master range can grow as includes load. Never change a
+            // descriptor owned by the model reader or an earlier sampler.
+            for (int i = 0; i < group.Poses.Length; i++)
+            {
+                var p = mdl.thePoseParamDescs[i];
+                if (parameters.TryGetValue(p.theName, out int master))
                 {
-                    parameters.Add(parameter.theName);
-                    result.Parameters.Add(parameter);
+                    var existing = result.Parameters[master];
+                    float lo = Math.Min(existing.startingValue, existing.endingValue);
+                    float hi = Math.Max(existing.startingValue, existing.endingValue);
+                    existing.startingValue = Math.Min(lo, Math.Min(p.startingValue, p.endingValue));
+                    existing.endingValue = Math.Max(hi, Math.Max(p.startingValue, p.endingValue));
                 }
+                // MP 93cc9fd limits virtualmodel pose slots to MAXSTUDIOPOSEPARAM.
+                else if (multiplayer && result.Parameters.Count >= 24)
+                    master = -1;
+                else
+                {
+                    master = result.Parameters.Count;
+                    parameters.Add(p.theName, master);
+                    result.Parameters.Add(new()
+                    {
+                        theName = p.theName, flags = p.flags, loopingRange = p.loopingRange,
+                        startingValue = p.startingValue, endingValue = p.endingValue
+                    });
+                }
+                group.Poses[i] = master;
+            }
 
             for (int i = 0; i < mdl.localSequenceCount; i++)
             {
@@ -86,10 +133,12 @@ internal sealed class SourceLibrary
                 // imported implementation can fill a declared override in place.
                 if (!main && labels.TryGetValue(desc.theName, out int slot))
                 {
+                    group.Sequences[i] = slot;
                     if ((result.Clips[slot].Sequence.flags & STUDIO_OVERRIDE) != 0 && (desc.flags & STUDIO_OVERRIDE) == 0)
                         result.Clips[slot] = clip;
                     continue;
                 }
+                group.Sequences[i] = result.Clips.Count;
                 labels.TryAdd(desc.theName, result.Clips.Count);
                 result.Clips.Add(clip);
             }

@@ -42,7 +42,7 @@ internal sealed partial class SourceScene : IScene
         lods = geometry.Levels.Select((level, i) => new Choice(i, null,
             level.Meshes.Count == 0 ? Missing : Available)).ToArray();
         List<string> overlays = ["wireframe", "bones"];
-        if (mdl.theAttachments is { Count: > 0 }) overlays.Add("attachments");
+        if (library.Attachments.Count > 0) overlays.Add("attachments");
         if (mdl.theHitboxSets?.Any(s => s.hitboxCount > 0) == true) overlays.Add("hitboxes");
         features = new(sampler.Features)
         {

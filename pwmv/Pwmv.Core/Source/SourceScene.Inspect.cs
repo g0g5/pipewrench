@@ -120,13 +120,30 @@ internal sealed partial class SourceScene
     private InspectRow SequenceRow(Sequence sequence)
     {
         var clip = library.Clips[sequence.Item.Index];
+        JsonArray axes = [];
+        var desc = clip.Sequence;
+        for (int i = 0; i < 2; i++)
+        {
+            if (desc.groupSize[i] < 2) continue;
+            JsonArray keys = [];
+            if (desc.thePoseKeys is { Count: > 0 } values)
+            {
+                int first = i == 0 ? 0 : desc.groupSize[0];
+                for (int k = 0; k < desc.groupSize[i]; k++) keys.Add(values[first + k]);
+            }
+            axes.Add(new JsonObject
+            {
+                ["index"] = i, ["size"] = desc.groupSize[i], ["pose"] = clip.Group.PoseIndex(desc.paramIndex[i]),
+                ["start"] = desc.paramStart[i], ["end"] = desc.paramEnd[i], ["keys"] = keys
+            });
+        }
         return Row(sequence.Item, new()
         {
             ["source"] = clip.Group.Path, ["localIndex"] = clip.LocalIndex,
             ["activity"] = clip.Sequence.theActivityName, ["activityIndex"] = clip.Sequence.activity,
             ["frameCount"] = sequence.FrameCount, ["maxFrame"] = sequence.MaxFrame, ["fps"] = sequence.Fps,
             ["duration"] = sequence.Duration, ["looping"] = sequence.Looping,
-            ["blends"] = clip.Sequence.blendCount, ["flags"] = clip.Sequence.flags
+            ["blends"] = clip.Sequence.blendCount, ["blendAxes"] = axes, ["flags"] = clip.Sequence.flags
         });
     }
 

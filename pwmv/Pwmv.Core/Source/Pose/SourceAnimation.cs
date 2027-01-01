@@ -14,6 +14,26 @@ internal readonly record struct LocalTransform(Vector3 Position, Quaternion Rota
     internal static LocalTransform Mix(LocalTransform a, LocalTransform b, float weight) =>
         new(Vector3.Lerp(a.Position, b.Position, weight), Quaternion.Slerp(a.Rotation, b.Rotation, weight));
 
+    internal Matrix4x4 Matrix()
+    {
+        var matrix = Matrix4x4.CreateFromQuaternion(Quaternion.Normalize(Rotation));
+        matrix.Translation = Position;
+        return matrix;
+    }
+
+    internal static LocalTransform Relative(Matrix4x4 world, Matrix4x4 parent)
+    {
+        var inverse = Matrix4x4.Transpose(parent);
+        inverse.Translation = Vector3.Zero;
+        var q = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(world * inverse));
+        return new(Vector3.TransformNormal(world.Translation - parent.Translation, inverse), q);
+    }
+
+    internal static Quaternion Euler(Vector3 radians) =>
+        Quaternion.CreateFromAxisAngle(Vector3.UnitZ, radians.Z) *
+        Quaternion.CreateFromAxisAngle(Vector3.UnitY, radians.Y) *
+        Quaternion.CreateFromAxisAngle(Vector3.UnitX, radians.X);
+
     internal static Vector3 Vector(SourceVector v) => new((float)v.x, (float)v.y, (float)v.z);
 
     internal static Quaternion RotationOf(SourceQuaternion q)
@@ -25,8 +45,6 @@ internal readonly record struct LocalTransform(Vector3 Position, Quaternion Rota
     }
 }
 
-// Decode each endpoint separately: the next key can reside in a different
-// MDL/ANI section, including the dedicated terminal section.
 internal static class SourceAnimation
 {
     internal static LocalTransform[] Sample(SourceMdlFileData49 mdl, SourceMdlAnimationDesc49 anim, double cycle)
@@ -34,14 +52,45 @@ internal static class SourceAnimation
         double frame = cycle * (anim.frameCount - 1);
         int start = (int)frame;
         var result = Key(mdl, anim, start);
-        if (frame == start) return result;
-        var end = Key(mdl, anim, start + 1);
-        for (int i = 0; i < result.Length; i++)
-            result[i] = LocalTransform.Mix(result[i], end[i], (float)(frame - start));
+        if (frame != start)
+        {
+            // RLE runs can extend one sample beyond the nominal section.
+            // Use this duplicate for interpolation, keeping the independently
+            // packed terminal sample for an exact seek to the final frame.
+            var end = Key(mdl, anim, start + 1, interpolate: true);
+            float t = (float)(frame - start);
+            for (int i = 0; i < result.Length; i++)
+                result[i] = new(Vector3.Lerp(result[i].Position, end[i].Position, t),
+                    Quaternion.Lerp(result[i].Rotation, end[i].Rotation, t));
+        }
+        foreach (var h in anim.theLocalHierarchies ?? [])
+            Reparent(mdl, result, h, anim.frameCount - 1, cycle);
         return result;
     }
 
-    private static LocalTransform[] Key(SourceMdlFileData49 mdl, SourceMdlAnimationDesc49 anim, int frame)
+    private static bool Overlap(List<SourceMdlAnimation> channels, int frame)
+    {
+        bool found = false;
+        foreach (var c in channels)
+            if (!Covers(c.thePosV) || !Covers(c.theRotV)) return false;
+        return found;
+
+        bool Covers(SourceMdlAnimationValuePointer? v) => v == null ||
+            (Has(v.theAnimXValues) && Has(v.theAnimYValues) && Has(v.theAnimZValues));
+
+        bool Has(List<SourceMdlAnimationValue>? data)
+        {
+            if (data is not { Count: > 0 }) return true;
+            found = true;
+            int samples = 0;
+            for (int i = 0; i < data.Count; i += data[i].valid + 1)
+                samples += data[i].total;
+            return samples > frame;
+        }
+    }
+
+    private static LocalTransform[] Key(SourceMdlFileData49 mdl, SourceMdlAnimationDesc49 anim, int frame,
+        bool interpolate = false)
     {
         bool delta = (anim.flags & STUDIO_DELTA) != 0;
         var locals = new LocalTransform[mdl.boneCount];
@@ -54,7 +103,16 @@ internal static class SourceAnimation
         {
             bool terminal = frame == anim.frameCount - 1;
             section = terminal ? sections.Count - 1 : frame / anim.sectionFrameCount;
-            frame = terminal ? 0 : frame % anim.sectionFrameCount;
+            int previous = interpolate ? (frame - 1) / anim.sectionFrameCount : section;
+            int next = frame - previous * anim.sectionFrameCount;
+            if (previous != section && ((anim.flags & STUDIO_FRAMEANIM) != 0
+                ? anim.theSectionsOfFrameAnim[previous].theBoneFrameDataInfos?.Count > next
+                : Overlap(anim.theSectionsOfAnimations[previous], next)))
+            {
+                section = previous;
+                frame = next;
+            }
+            else frame = terminal ? 0 : frame % anim.sectionFrameCount;
         }
         if ((anim.flags & STUDIO_FRAMEANIM) != 0)
         {
@@ -105,11 +163,62 @@ internal static class SourceAnimation
         {
             var angles = Values(channel.theRotV, frame) * LocalTransform.Vector(bone.rotationScale);
             if (!delta) angles += LocalTransform.Vector(bone.rotation);
-            q = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, angles.Z) *
-                Quaternion.CreateFromAxisAngle(Vector3.UnitY, angles.Y) *
-                Quaternion.CreateFromAxisAngle(Vector3.UnitX, angles.X);
+            q = LocalTransform.Euler(angles);
         }
+        if (!delta && (bone.flags & SourceMdlBone.BONE_FIXED_ALIGNMENT) != 0 &&
+            Quaternion.Dot(q, LocalTransform.RotationOf(bone.qAlignment)) < 0)
+            q = -q;
         return new(p, q);
+    }
+
+    internal static float Envelope(double phase, double start, double peak, double tail, double end,
+        bool smooth)
+    {
+        if (phase < start || phase >= end) return 0;
+        double t = phase < peak ? (phase - start) / (peak - start) :
+            phase > tail ? (end - phase) / (end - tail) : 1;
+        return (float)(smooth ? t * t * (3 - 2 * t) : t);
+    }
+
+    internal static LocalTransform Correction(SourceMdlCompressedIkError data, double frame)
+    {
+        frame = Math.Max(0, frame);
+        int k = (int)frame;
+        float t = (float)(frame - k);
+        LocalTransform At(int index)
+        {
+            float Value(int axis) => (float)(Axis(data.theAnimValues[axis], index) * data.scale[axis]);
+            return new(new(Value(0), Value(1), Value(2)), LocalTransform.Euler(new(Value(3), Value(4), Value(5))));
+        }
+        var a = At(k);
+        if (t <= .0001f) return a;
+        var b = At(k + 1);
+        return new(Vector3.Lerp(a.Position, b.Position, t), Quaternion.Lerp(a.Rotation, b.Rotation, t));
+    }
+
+    private static void Reparent(SourceMdlFileData49 mdl, LocalTransform[] locals, SourceMdlLocalHierarchy h,
+        int last, double cycle)
+    {
+        if (h.endInfluence > 1 && cycle < h.startInfluence) cycle++;
+        float t = h.tailInfluence - h.peakInfluence >= 1 ? 1 :
+            Envelope(cycle, h.startInfluence, h.peakInfluence, h.tailInfluence, h.endInfluence, true);
+        if (t <= 0 || h.theLocalAnims is not { Count: > 0 }) return;
+
+        Matrix4x4 World(int i)
+        {
+            var matrix = Matrix4x4.Identity;
+            for (; i >= 0; i = mdl.theBones[i].parentBoneIndex) matrix *= locals[i].Matrix();
+            return matrix;
+        }
+        double length = Math.Max(0, Math.Round(last * (h.endInfluence - h.startInfluence)));
+        var key = Correction(h.theLocalAnims[0], Math.Clamp(cycle * last - h.startFrameIndex, 0, length));
+        int bone = h.boneIndex;
+        var target = LocalTransform.Relative(key.Matrix() * World(h.boneNewParentIndex),
+            World(mdl.theBones[bone].parentBoneIndex));
+        // Source reverses only the positional fade for partial hierarchy weights.
+        var rest = locals[bone];
+        locals[bone] = t >= 1 ? target : new(Vector3.Lerp(target.Position, rest.Position, t),
+            Quaternion.Slerp(rest.Rotation, target.Rotation, t));
     }
 
     private static Vector3 Position(SourceVector48bits v) => new((float)v.x, (float)v.y, (float)v.z);
@@ -117,8 +226,11 @@ internal static class SourceAnimation
     private static Quaternion Packed(double x, double y, double z, double sign)
     {
         // Quantization near a half turn can put xyz just outside the unit sphere.
-        double w = sign * Math.Sqrt(Math.Max(0, 1 - x * x - y * y - z * z));
-        return Quaternion.Normalize(new((float)x, (float)y, (float)z, (float)w));
+        // Round each component to float before reconstructing w, as for
+        // the Studio packed formats. Near 180 degrees the order matters.
+        float a = (float)x, b = (float)y, c = (float)z;
+        float w = (float)sign * MathF.Sqrt(Math.Max(0, 1 - a * a - b * b - c * c));
+        return Quaternion.Normalize(new(a, b, c, w));
     }
 
     private static Vector3 Values(SourceMdlAnimationValuePointer values, int frame) =>
