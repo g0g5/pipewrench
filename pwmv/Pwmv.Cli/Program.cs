@@ -1,3 +1,10 @@
-// The command host will use Pwmv.Core.ViewerComposition.Create in the session process.
-Console.Error.WriteLine("pwmv: Command handling is not available in this build.");
-return 1;
+using Pwmv.Cli;
+using Pwmv.Core;
+
+using var cancel = new CancellationTokenSource();
+Console.CancelKeyPress += (_, e) =>
+{
+    e.Cancel = true;
+    cancel.Cancel();
+};
+return CommandHost.Run(args, ViewerComposition.Create, cancel.Token);
