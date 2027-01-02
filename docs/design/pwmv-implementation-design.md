@@ -53,10 +53,10 @@ src/
   Pwmv.Cli/                   参数解析、终端输出和工作进程启动，命令名 pwmv
 tests/
   Pipewrench.Tests/           工具管理、解包和反编译测试
-  Pwmv.Tests/                 查看器功能测试及跨产品的架构和分发检查
+  Pwmv.Tests/                 查看器功能测试、跨产品架构检查及双语文档链接检查
   Shared/                     两套测试共用的模型、资源包夹具及进程辅助代码
   Consumers/                  分别只引用对应 Core 项目的外部调用示例
-scripts/                      查看器发布、着色器增量编译检查、分发验证和比较
+scripts/                      着色器增量编译检查
 ```
 
 - [Pipewrench.Cli](../../src/Pipewrench.Cli/Pipewrench.Cli.csproj) 和 `Pwmv.Core` 分别引用 [Pipewrench.Core](../../src/Pipewrench.Core/Pipewrench.Core.csproj)。`Pwmv.Cli` 只直接引用 `Pwmv.Core`。Pipewrench 的独立构建无需查看器、Vortice 或着色器工具链。
@@ -64,7 +64,7 @@ scripts/                      查看器发布、着色器增量编译检查、�
 - [AssetOperations](../../src/Pipewrench.Core/Assets/AssetOperations.cs) 提供 `Decompile`、`List` 和 `Extract`，接收类型化请求和取消令牌。每次调用独立管理输入、伴随文件和输出路径。模型按组检查冲突，归档按条目发布。取消时返回已完成的工作和诊断，清理尚未发布的临时文件。
 - [ProfileStore](../../src/Pipewrench.Core/Tools/ProfileWriter.cs) 加载、规划、应用和保存配置，保存前在互斥锁内核对磁盘版本。[Launch](../../src/Pipewrench.Core/Tools/Launch.cs) 分开解析启动参数和执行进程。CLI 负责参数验证、交互、标准输入、Ctrl+C、退出码、技能安装和文本及 JSON 报告。[独立消费者](../../tests/Consumers/Pipewrench.Consumer/Operations.cs) 仅引用 Core，无需访问 Studio 或 CLI 内部实现。
 - D3D11 和 DXGI 使用 Vortice 绑定。[构建规则](../../src/Pwmv.Core/Rendering/Rendering.props)调用 Windows SDK 的 `fxc` 编译 HLSL，将字节码嵌入程序集。
-- `pwmv` 以 .NET 工具包和 win-x64 目录两种形式发布。`lzham_alpha8.dll` 及其许可文件由共享项目带入两个 CLI 的输出。
+- `pipewrench` 和 `pwmv` 均可安装为 .NET 全局工具，也可分别发布为 Windows x64 Native AOT 单文件。常规构建和工具包由共享项目带入 `lzham_alpha8.dll` 及其许可。AOT 静态链接 LZHAM，许可声明和查看器所需的着色器随程序内嵌。构建与安装步骤见[安装指南](../zh-CN/installation.md)。
 
 在 Windows x64 上使用 .NET SDK 11.0.100，在同一路径分别干净检出 `e483050` 和 `1181bec`，运行 `dotnet pack -c Release`。迁入反编译写入器、批处理和工具管理后，pwmv 工具包从 1,392,160 字节增至 1,569,399 字节（+12.7%），全部条目解压后从 3,461,351 字节增至 4,118,243 字节。两次构建的 `Pipewrench.Core.dll` 分别为 475,648 和 910,848 字节。该差值覆盖整个操作层迁移。保留四项目布局，若发布体积成为限制，可据此评估单独拆出写入器的收益。
 
@@ -214,6 +214,8 @@ Source 静态样本可按水平 FOV 65° 重放。用 LOD 0 引用的顶点和�
 
 已按源码实现但尚无官方画面的效果标为“画面未确认”，并在公布支持范围时注明。
 
+**既有样本实测。** 在 Windows x64 的隔离内容目录中，来自 Half-Life、Half-Life 2 及其章节、Garry’s Mod 和 Entropy : Zero 2 的 55 个本地模型覆盖 v10、v44–49，均完成打开、查询、出图、重置和关闭。53 个模型首帧可见。单面彩窗切换到背面（`--view back`）后可见，使用加色材质的 `blackout` 切换到线框（`--mode wireframe`）后可见。3 个 GoldSrc 样本重置后，少量像素与首帧的单通道差值为 1。部分材质回退或报告效果不完整，另有一个模型报告姿态不完整。与官方查看器的画面一致性仍待确认。
+
 ### 6.3 里程碑
 
 | 阶段 | 完成条件 |
@@ -224,7 +226,7 @@ Source 静态样本可按水平 FOV 65° 重放。用 LOD 0 引用的顶点和�
 | 4. Source 基础 | v44–48 的静态和骨骼模型、皮肤、身体组、LOD 及顺序 1 的材质通过自动测试，分别与所选 SP 或 MP 的 HLMV 对照。混用标准材质、自定义 Shader 和缺失材质时，各网格按第 5.4 节绘制并报告警告 |
 | 5. Source 材质与姿态 | 顺序 2–4 的材质效果以及混合、自动叠层、程序骨骼和 IK 逐项通过自动测试和官方对照。分支差异分别验证，受 `material_incomplete` 或 `pose_incomplete` 影响的效果仍待验收 |
 | 6. v49 预览 | 覆盖 VTX v7 的两种布局（条带组和条带步长分别为 25/27、33/35 字节），检查几何、骨骼、可解析动画和出图。`state` 和每次出图的结果各含一条 `unverified_format`，可同时报告其他警告 |
-| 7. 发布 | 在没有 Source SDK 的环境中，工具包和目录发布均能完成整个工作流，核对程序只加载自身依赖 |
+| 7. 发布 | 在没有 Source SDK 的环境中，用全局工具和单独复制的 Native AOT EXE 分别打开 GoldSrc 和 Source 模型，检查模型、截图、生成拼图并关闭会话，确认后台进程退出。另用 AOT 验证含 LZHAM 压缩块的 VPK 资源读取 |
 
 阶段 1、2 可并行，阶段 3、4 依赖前两个阶段，阶段 5 依赖阶段 4。用[跨版本 CLI 测试](../../tests/Pwmv.Tests/Compatibility/VersionCliTests.cs)核对版本分派、逐帧画面和失败时的会话清理。在本机用 Half-Life、Half-Life 2 及其章节、Garry’s Mod 和 Entropy : Zero 2 等真实样本复测本地与 `game:` 输入，覆盖打开、检查、调整、出图及关闭。仅有自制夹具的项目单独注明。
 

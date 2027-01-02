@@ -287,7 +287,7 @@ Output: D:\Work\source
 
 将 Crowbar 的格式处理核心直接移植到 C#，在 .NET 11 进程内调用。各版本处理器负责二进制读取、数据转换和文件生成；命令层共享批量扫描、目标路径校验、文件替换和结果报告。转换设置与命名状态以单次任务为单位管理，保留上游的数值精度、坐标与 UV 转换、文本编码及文件间引用规则。
 
-Titanfall 系列 VPK 的压缩块按 [Crowbar 的 LZHAM 调用](https://github.com/ZeqMacaw/Crowbar/blob/v0.74/Crowbar/Core/-%20General/LzhamApi.vb) 处理。上游使用 x86 原生库，Windows x64 发布方案采用兼容的 [LZHAM Alpha8](https://github.com/richgel999/lzham_alpha) 解码器，随程序分发并从安装位置加载。先用真实压缩分块样本对照解压结果，再确认该变体的兼容性。
+Titanfall 系列 VPK 的压缩块按 [Crowbar 的 LZHAM 调用](https://github.com/ZeqMacaw/Crowbar/blob/v0.74/Crowbar/Core/-%20General/LzhamApi.vb) 处理。上游使用 x86 原生库，Windows x64 发布方案采用兼容的 [LZHAM Alpha8](https://github.com/richgel999/lzham_alpha) 解码器。全局工具从安装目录加载 DLL，Native AOT 单文件静态链接解码器。先用真实压缩分块样本对照解压结果，再确认该变体的兼容性。
 
 整个 Pipewrench 项目统一采用 [CC BY-SA 3.0 Unported](https://creativecommons.org/licenses/by-sa/3.0/)。发布时按 [Crowbar 许可说明](https://github.com/ZeqMacaw/Crowbar/blob/v0.74/LICENSE.txt) 标明原作 Crowbar、作者 ZeqMacaw、来源版本与链接，说明 C# 移植及后续修改，附许可链接。随程序分发的第三方组件保留各自的许可和署名。
 

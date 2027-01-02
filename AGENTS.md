@@ -23,11 +23,12 @@ pipewrench/
 |  \- Pwmv.Core/                 # In-process viewer, sessions, resources and animation
 |     \- Rendering/              # D3D11 renderer and HLSL build rules
 |- Native/                       # LZHAM DLL, static library, license and rebuild script
-|- scripts/                      # Publishing, release checks and shader regression checks
+|- scripts/                      # Shader incremental build checks
+|- docs/en/, docs/zh-CN/         # Paired user guides linked from each README
 |- docs/design/                  # CLI contracts and implementation notes
 \- tests/
    |- Pipewrench.Tests/          # Tools, archives and golden decompilation tests
-   |- Pwmv.Tests/                # Viewing, compatibility, architecture and distribution tests
+   |- Pwmv.Tests/                # Viewing, compatibility, architecture and documentation tests
    |- Shared/                    # Authored fixtures and process helpers
    \- Consumers/                 # Test hosts compiled against each Core library
 ```
@@ -43,12 +44,19 @@ dotnet test -c Release
 dotnet test tests/Pipewrench.Tests -c Release
 dotnet test tests/Pwmv.Tests -c Release
 
+# Check shader dependency tracking after changes to the rendering build (PowerShell 7.3+).
+pwsh -NoProfile -File ./scripts/Test-ShaderIncremental.ps1
+
 # Run the CLI for the product you are changing.
 dotnet run --project src/Pipewrench.Cli -- --help
 dotnet run --project src/Pwmv.Cli -- --help
 
 # Pack both tools into artifacts/tools.
 dotnet pack -c Release
+
+# Publish either standalone EXE to dist/ with MSVC and the Windows SDK installed.
+dotnet publish src/Pipewrench.Cli -c Release -r win-x64 -p:PublishAot=true
+dotnet publish src/Pwmv.Cli -c Release -r win-x64 -p:PublishAot=true
 ```
 
 ## Workflows

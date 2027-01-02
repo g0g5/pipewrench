@@ -4,9 +4,9 @@
     <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <!-- Use the ZIP epoch for tool packages and the standalone viewer archive. -->
+    <!-- Use a fixed entry timestamp for reproducible NuGet tool packages. -->
     <DeterministicTimestamp>1980-01-01T00:00:00Z</DeterministicTimestamp>
-    <!-- Isolated release builds use fresh output directories. Keep their names out of PDBs and PE debug records. -->
+    <!-- Keep custom artifact directories out of the debug records in packaged assemblies. -->
     <PathMap Condition="'$(ArtifactsPath)' != '' and '$(PathMap)' == ''">$(ArtifactsPath)=/_/artifacts</PathMap>
   </PropertyGroup>
 </Project>

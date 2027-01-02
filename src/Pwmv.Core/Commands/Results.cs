@@ -121,7 +121,7 @@ internal static class Results
                 data[section] = fields;
                 return;
             }
-            rows.Add(fields);
+            rows.Add((JsonNode)fields);
         }
         data["items"] = rows;
     }

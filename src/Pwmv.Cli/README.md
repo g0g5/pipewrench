@@ -1,65 +1,48 @@
+[English home](https://github.com/g0g5/pipewrench/blob/main/README.md) · [简体中文查看器指南](https://github.com/g0g5/pipewrench/blob/main/docs/zh-CN/pwmv.md)
+
 # pwmv
 
-Inspect a GoldSrc or Source model and render PNG files from PowerShell on Windows x64. `pwmv` keeps the model, camera and animation in a background session between commands. It uses Direct3D 11 with a WARP software fallback. Shaders are embedded. Rendering requires no Source SDK, game DLLs or running game.
+Inspect Source and GoldSrc models and render PNGs from PowerShell on **Windows x64**. A background session keeps the model, camera and animation between commands. Rendering uses Direct3D 11 with a WARP software fallback. You can preview your own files without a running game or Source SDK.
 
-## Run the viewer
+## Install
 
-With the .NET 11 SDK, put `pwmv.1.0.0.nupkg` in a local `feed` directory and install into a new directory. Keep the `.store` subdirectory alongside the launcher.
+[Get the source](https://github.com/g0g5/pipewrench/blob/main/docs/en/installation.md) and open PowerShell in the repository root. Choose one method.
+
+With the **.NET 11 SDK** on this PC, pack both tools and install just `pwmv` as a global tool.
 
 ```powershell
-dotnet tool install pwmv --version 1.0.0 --source .\feed --tool-path .\viewer
-$viewer = (Resolve-Path .\viewer\pwmv.exe).Path
+dotnet pack -c Release
+dotnet tool install --global pwmv --source .\artifacts\tools
 ```
 
-Alternatively, extract all of `pwmv-win-x64.zip` into `viewer` and set `$viewer` as above. This distribution includes the .NET runtime. Keep the directory together when moving it.
-
-## Preview a model
-
-Use a local GoldSrc MDL v10 with its companion files. `open` returns the first image and a session ID. `shot` writes the current view at the requested size. Close the session to release the model and renderer. The saved images remain available.
+To run on a PC without .NET, publish with the **.NET 11 SDK, MSVC and Windows SDK** on the build PC. Copy `dist\pwmv.exe` to a directory on the target PC's `PATH`.
 
 ```powershell
-$m = & $viewer open -i '.\models\guard.mdl' --json | ConvertFrom-Json
-if ($LASTEXITCODE -ne 0) { throw $m.error }
+dotnet publish src/Pwmv.Cli -c Release -r win-x64 -p:PublishAot=true
+```
+
+## Preview a local GoldSrc v10 model
+
+Run `pwmv --help` in a new terminal. Substitute your own MDL and keep its companion files beside it. `open` returns the first PNG path and a session ID. `shot` writes or replaces `guard.png`. Closing the session releases the model and keeps the images.
+
+```powershell
+$model = pwmv open -i 'D:\Assets\models\guard.mdl' --json | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0) { throw $model.error }
 try {
-    $m.image.path
-    & $viewer state -s $m.session --json
-    & $viewer inspect sequences -s $m.session --json
-    & $viewer set -s $m.session --view front
-    & $viewer shot -s $m.session --size 800x600 -o '.\front.png'
-    & $viewer reset -s $m.session
+    $model.image.path
+    pwmv shot -s $model.session --size 800x600 -o 'D:\Assets\guard.png'
+    if ($LASTEXITCODE -ne 0) { throw 'Screenshot failed' }
 } finally {
-    & $viewer close -s $m.session
+    pwmv close -s $model.session
 }
 ```
 
-For Source MDL v44–49, supply a Source profile from `pipewrench profile list` and a content directory containing `gameinfo.txt`. Profiles are shared via `~/.config/pipewrench/profiles.toml`. Replace the `open` line above with one of these examples, substituting your own profile ID and paths. Keep local models under a single `models` directory with the corresponding VVD and VTX files and keep `materials` next to `models`.
+Use `pwmv list` to recover an ID. See the [viewer guide](https://github.com/g0g5/pipewrench/blob/main/docs/en/pwmv.md) for camera controls, animation, materials and contact sheets, or the [.NET API guide](https://github.com/g0g5/pipewrench/blob/main/docs/en/dotnet-api.md) for in-process rendering.
 
-```powershell
-$m = & $viewer open -p demo --game-dir 'D:\Mod' -i 'game:models/props/chair.mdl' --json | ConvertFrom-Json
-$m = & $viewer open -p demo --game-dir 'D:\Mod' -i 'D:\Work\models\props\chair.mdl' --json | ConvertFrom-Json
-```
+## Source models and game paths
 
-`game:` paths require a profile for either engine. Use `& $viewer list --json` to recover session IDs and `& $viewer help set` for display controls.
-
-**v49 is preview only.** Check `warnings` in `state` and image results for `unverified_format`, incomplete materials or poses, and fallback rendering. Other versions outside v10 and v44–49 return `unsupported_mdl_version` for a complete IDST header. `pipewrench decompile` retains its wider version support.
-
-## Embed the viewer
-
-From a .NET 11 application on Windows x64, reference `src/Pwmv.Core/Pwmv.Core.csproj` in the Pipewrench source tree. `ModelViewer` owns the scene and renderer in your process. It needs no CLI worker or session ID. For Source models, pass the profile ID and content directory as `profile` and `gameDir` to `Open`.
-
-```csharp
-using Pwmv.Core;
-
-var opened = ModelViewer.Open(@"models\guard.mdl");
-if (!opened.Succeeded) throw new InvalidOperationException(opened.Error.Message);
-using var viewer = opened.Value;
-var camera = viewer.State.Camera with { Yaw = 45 };
-var shot = viewer.RenderPng("guard.png", 800, 600, camera: camera);
-if (!shot.Succeeded) throw new InvalidOperationException(shot.Error.Message);
-```
-
-Use `viewer.State` to inspect the revision, pose, camera and warnings. `viewer.Set(pose: new ViewerPose(Frame: 0))` updates an animated model without saving an image. Pass changes directly to `RenderPng` to commit them only after a successful write. Check `Succeeded` and `Error` on each result.
+Source MDL v44–49 and all `game:` paths require a [game profile](https://github.com/g0g5/pipewrench/blob/main/docs/en/game-tools.md). For Source, use a content directory containing `gameinfo.txt`. Keep local models under `models\` with their VVD and VTX files, and `materials\` next to `models\`. **v49 is preview only** and reports `unverified_format`. Check `pwmv state -s <id>` for warnings. [Decompilation](https://github.com/g0g5/pipewrench/blob/main/docs/en/decompilation.md) has its own version support.
 
 ## Licenses
 
-Pipewrench and pwmv use CC BY-SA 3.0 Unported. See `LICENSE.txt` for attribution to ZeqMacaw's Crowbar 0.74, modifications, and the Tomlyn and ValveKeyValue notices. `LZHAM-LICENSE.txt` covers LZHAM Alpha8. `THIRD-PARTY-NOTICES.txt` covers Vortice and SharpGen. The self-contained distribution also includes `DOTNET-LICENSE.txt` and `DOTNET-THIRD-PARTY-NOTICES.txt`. Supply your own models and content.
+Pipewrench and pwmv use [CC BY-SA 3.0 Unported](https://github.com/g0g5/pipewrench/blob/main/LICENSE.txt). Pipewrench is based on ZeqMacaw's [Crowbar 0.74](https://github.com/ZeqMacaw/Crowbar/tree/0d46f3b6a694b74453db407c72c12a9685d8eb1d). See [Tomlyn and ValveKeyValue](https://github.com/g0g5/pipewrench/blob/main/LICENSE.txt), [LZHAM Alpha8](https://github.com/g0g5/pipewrench/blob/main/Native/LZHAM-LICENSE.txt) and [Vortice and SharpGen](https://github.com/g0g5/pipewrench/blob/main/src/Pwmv.Core/Rendering/THIRD-PARTY-NOTICES.txt) notices. The Native AOT executable embeds the applicable licenses and notices, including those for .NET.

@@ -36,4 +36,17 @@
     </None>
   </ItemGroup>
 
+  <!-- Embed the notices from the exact runtime pack selected by the SDK. -->
+  <Target Name="EmbedRuntimeNotices" BeforeTargets="AssignTargetPaths"
+          DependsOnTargets="ResolveFrameworkReferences" Condition="'$(PublishAot)' == 'true'">
+    <PropertyGroup>
+      <_RuntimeDir>@(ResolvedRuntimePack->WithMetadataValue('FrameworkName', 'Microsoft.NETCore.App')->'%(PackageDirectory)')</_RuntimeDir>
+    </PropertyGroup>
+    <Error Condition="'$(_RuntimeDir)' == ''" Text="Cannot locate the .NET runtime pack for licensing." />
+    <ItemGroup>
+      <EmbeddedResource Include="$(_RuntimeDir)/LICENSE.TXT" Link="DOTNET-LICENSE.txt" />
+      <EmbeddedResource Include="$(_RuntimeDir)/THIRD-PARTY-NOTICES.TXT" Link="DOTNET-THIRD-PARTY-NOTICES.txt" />
+    </ItemGroup>
+  </Target>
+
 </Project>

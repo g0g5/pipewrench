@@ -70,7 +70,7 @@ internal static class Images
                 default:
                     throw Check.Invalid("sheet");
             }
-            cells.Add(new JsonObject
+            cells.Add((JsonNode)new JsonObject
             {
                 ["index"] = i, ["value"] = value, ["x"] = i % columns * size.Width, ["y"] = i / columns * size.Height,
                 ["width"] = size.Width, ["height"] = size.Height

@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Reflection;
 using System.Runtime.InteropServices;
 
 namespace Pwmv.Cli;
@@ -40,8 +39,9 @@ internal static class WorkerProcess
     {
         const int CreateNoWindow = 0x08000000;
         string exe = Environment.ProcessPath!;
+        // Under the dotnet host, argv[0] identifies the managed entry point.
         string entry = Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase)
-            ? $" \"{Assembly.GetEntryAssembly()!.Location}\"" : "";
+            ? $" \"{Path.GetFullPath(Environment.GetCommandLineArgs()[0])}\"" : "";
         // Only local executable paths and a generated session ID appear on the command line.
         string arguments = $"\"{exe}\"{entry} {Argument} {id}\0";
         StartupInfo startup = new() { Size = Marshal.SizeOf<StartupInfo>() };

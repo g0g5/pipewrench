@@ -5,6 +5,7 @@
     <PackageReference Include="Microsoft.Windows.SDK.CPP" Version="[10.0.26100.9457]"
                       PrivateAssets="all" ExcludeAssets="all" GeneratePathProperty="true" />
     <None Update="Rendering/THIRD-PARTY-NOTICES.txt" TargetPath="THIRD-PARTY-NOTICES.txt"
+          Condition="'$(PublishAot)' != 'true'"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PwmvShader Include="Rendering/**/*.hlsl;GoldSrc/**/*.hlsl;Source/**/*.hlsl;Preview/**/*.hlsl" />
     <PwmvInclude Include="Rendering/**/*.hlsli;GoldSrc/**/*.hlsli;Source/**/*.hlsli;Preview/**/*.hlsli" />

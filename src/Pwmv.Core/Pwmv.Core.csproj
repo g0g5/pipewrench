@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <IsPackable>false</IsPackable>
+    <DebugType Condition="'$(PublishAot)' == 'true'">none</DebugType>
   </PropertyGroup>
 
   <ItemGroup>

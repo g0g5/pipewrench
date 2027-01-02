@@ -65,7 +65,7 @@ internal sealed partial class GoldScene
                     JsonArray blends = [];
                     for (int i = 0; i < 2; i++)
                         if (desc.blendType[i] != 0)
-                            blends.Add(new JsonObject
+                            blends.Add((JsonNode)new JsonObject
                             {
                                 ["index"] = i, ["type"] = desc.blendType[i], ["start"] = desc.blendStart[i],
                                 ["end"] = desc.blendEnd[i], ["active"] = i == 0 ? desc.blendCount > 1 : desc.blendCount == 4
@@ -128,7 +128,7 @@ internal sealed partial class GoldScene
                 {
                     JsonArray choices = [];
                     foreach (var m in b.Models)
-                        choices.Add(new JsonObject { ["index"] = m.Index, ["name"] = m.Name });
+                        choices.Add((JsonNode)new JsonObject { ["index"] = m.Index, ["name"] = m.Name });
                     Add(b.Item.Index, b.Item.Name, new()
                     {
                         ["base"] = main.theBodyParts[b.Item.Index].@base, ["models"] = choices,
@@ -141,7 +141,7 @@ internal sealed partial class GoldScene
                 foreach (var skin in catalog.Skins)
                 {
                     JsonArray mapping = [];
-                    foreach (var entry in textures!.theSkinFamilies[skin.Index]) mapping.Add((int)entry);
+                    foreach (var entry in textures!.theSkinFamilies[skin.Index]) mapping.Add((JsonNode)(int)entry);
                     Add(skin.Index, skin.Name, new() { ["textures"] = mapping });
                 }
                 break;

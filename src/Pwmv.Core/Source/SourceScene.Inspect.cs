@@ -129,9 +129,9 @@ internal sealed partial class SourceScene
             if (desc.thePoseKeys is { Count: > 0 } values)
             {
                 int first = i == 0 ? 0 : desc.groupSize[0];
-                for (int k = 0; k < desc.groupSize[i]; k++) keys.Add(values[first + k]);
+                for (int k = 0; k < desc.groupSize[i]; k++) keys.Add((JsonNode)values[first + k]);
             }
-            axes.Add(new JsonObject
+            axes.Add((JsonNode)new JsonObject
             {
                 ["index"] = i, ["size"] = desc.groupSize[i], ["pose"] = clip.Group.PoseIndex(desc.paramIndex[i]),
                 ["start"] = desc.paramStart[i], ["end"] = desc.paramEnd[i], ["keys"] = keys

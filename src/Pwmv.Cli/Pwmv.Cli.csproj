@@ -13,27 +13,39 @@
     <PackageLicenseFile>LICENSE.txt</PackageLicenseFile>
   </PropertyGroup>
 
+  <PropertyGroup Condition="'$(PublishAot)' == 'true'">
+    <PublishDir>$(RepoRoot)dist/</PublishDir>
+    <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(PublishAot)' == 'true'">
+    <DirectPInvoke Include="lzham_alpha8" />
+    <NativeLibrary Include="$(RepoRoot)Native/lzham_alpha8_static.lib" />
+    <EmbeddedResource Include="$(RepoRoot)LICENSE.txt" Link="LICENSE.txt" />
+    <EmbeddedResource Include="$(RepoRoot)Native/LZHAM-LICENSE.txt" Link="Native/LZHAM-LICENSE.txt" />
+    <EmbeddedResource Include="../Pwmv.Core/Rendering/THIRD-PARTY-NOTICES.txt" Link="THIRD-PARTY-NOTICES.txt" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="../Pwmv.Core/Pwmv.Core.csproj" />
     <InternalsVisibleTo Include="Pwmv.Tests" />
-    <None Include="$(RepoRoot)LICENSE.txt" Link="LICENSE.txt" Pack="true" PackagePath="/"
-          CopyToOutputDirectory="PreserveNewest" />
-    <None Update="README.md" Pack="true" PackagePath="/">
-      <CopyToPublishDirectory Condition="'$(SelfContained)' == 'true'">PreserveNewest</CopyToPublishDirectory>
+    <None Include="$(RepoRoot)LICENSE.txt" Link="LICENSE.txt" Pack="true" PackagePath="/">
+      <CopyToOutputDirectory Condition="'$(PublishAot)' != 'true'">PreserveNewest</CopyToOutputDirectory>
     </None>
+    <None Update="README.md" Pack="true" PackagePath="/" />
     <None Include="$(RepoRoot)Native/LZHAM-LICENSE.txt" Pack="true" PackagePath="/" />
   </ItemGroup>
 
-  <!-- Use the exact runtime pack selected by the SDK. Keep the project's own notices intact. -->
-  <Target Name="PublishPwmvRuntimeNotices" BeforeTargets="ComputeResolvedFilesToPublishList"
-          DependsOnTargets="ResolveFrameworkReferences" Condition="'$(SelfContained)' == 'true'">
+  <!-- Embed the notices from the exact runtime pack selected by the SDK. -->
+  <Target Name="EmbedRuntimeNotices" BeforeTargets="AssignTargetPaths"
+          DependsOnTargets="ResolveFrameworkReferences" Condition="'$(PublishAot)' == 'true'">
     <PropertyGroup>
-      <_PwmvRuntimeDir>@(ResolvedRuntimePack->WithMetadataValue('FrameworkName', 'Microsoft.NETCore.App')->'%(PackageDirectory)')</_PwmvRuntimeDir>
+      <_RuntimeDir>@(ResolvedRuntimePack->WithMetadataValue('FrameworkName', 'Microsoft.NETCore.App')->'%(PackageDirectory)')</_RuntimeDir>
     </PropertyGroup>
-    <Error Condition="'$(_PwmvRuntimeDir)' == ''" Text="Cannot locate the .NET runtime pack for pwmv licensing." />
+    <Error Condition="'$(_RuntimeDir)' == ''" Text="Cannot locate the .NET runtime pack for licensing." />
     <ItemGroup>
-      <ResolvedFileToPublish Include="$(_PwmvRuntimeDir)/LICENSE.TXT" RelativePath="DOTNET-LICENSE.txt" CopyToPublishDirectory="IfDifferent" />
-      <ResolvedFileToPublish Include="$(_PwmvRuntimeDir)/THIRD-PARTY-NOTICES.TXT" RelativePath="DOTNET-THIRD-PARTY-NOTICES.txt" CopyToPublishDirectory="IfDifferent" />
+      <EmbeddedResource Include="$(_RuntimeDir)/LICENSE.TXT" Link="DOTNET-LICENSE.txt" />
+      <EmbeddedResource Include="$(_RuntimeDir)/THIRD-PARTY-NOTICES.TXT" Link="DOTNET-THIRD-PARTY-NOTICES.txt" />
     </ItemGroup>
   </Target>
 </Project>
