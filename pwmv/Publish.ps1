@@ -9,7 +9,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath($OutputDirectory, $PWD.Path)
-$project = "$PSScriptRoot/Pwmv.Cli/Pwmv.Cli.csproj"
+$project = "$PSScriptRoot/../src/Pwmv.Cli/Pwmv.Cli.csproj"
 $publish = "$root/pwmv-win-x64"
 $build = @($project, '-c', 'Release', '--artifacts-path', "$root/build")
 if ($RestoreSource) {

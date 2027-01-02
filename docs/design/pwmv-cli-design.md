@@ -74,7 +74,7 @@ pwmv close -s <id>
 - 模型内部索引从 0 开始。支持名称的参数接受原始索引或精确名称；重名时要求索引。拒绝未知选项、缺少值、重复标量及互斥参数。
 - 数值使用小数点。解析器按参数类型识别负数，不能把所有以 `-` 开头的值都当作新选项。PowerShell 示例对负数、逗号列表和颜色值加引号。
 
-沿用 Pipewrench 的[帮助约定](../../CommandHelp.cs)和[帮助测试](../../tests/HelpTests.cs)。`pwmv` 无须通过 `pipewrench run` 调用，也不改变现有外部 `hlmv` 工具的含义。
+沿用 Pipewrench 的[帮助约定](../../src/Pipewrench.Cli/CommandHelp.cs)和[帮助测试](../../tests/HelpTests.cs)。`pwmv` 无须通过 `pipewrench run` 调用，也不改变现有外部 `hlmv` 工具的含义。
 
 ## 3. 模型路径与游戏环境
 
@@ -260,7 +260,7 @@ pwmv set -s $s --yaw '-35' --pitch 12 --roll 0 `
     pwmv set -s $s --from-json --json
 ```
 
-JSON 使用 camelCase，拒绝未知字段、重复键及无效值。输入解析见 [Arguments.ReadChanges](../../pwmv/Pwmv.Cli/Arguments.cs)，字段校验见 [Settings.Merge](../../pwmv/Pwmv.Core/Commands/Settings.cs)。
+JSON 使用 camelCase，拒绝未知字段、重复键及无效值。输入解析见 [Arguments.ReadChanges](../../src/Pwmv.Cli/Arguments.cs)，字段校验见 [Settings.Merge](../../src/Pwmv.Core/Commands/Settings.cs)。
 
 `state.settings` 只包含当前有效且可写回的设置。没有可用序列时省略 `sequence` 和 `frame`，没有可用皮肤时省略 `skin`；白模预览返回实际生效的 `mode: "untextured"`。环境、版本号、计算出的统计量和警告置于 `settings` 之外。不可用原因通过 `capabilities` 和 `warnings` 返回。
 
@@ -423,7 +423,7 @@ pwmv sheet -s $s --skins '0,1,2' -o '.\skins.png'
 | `2` | 参数错误、`profile_required`、`profile_mismatch`、`game_dir_required`、`invalid_model_path`、`frame_out_of_range` |
 | `130` | 本次请求已确认取消，`cancelled` |
 
-退出码沿用[资产命令](../../Assets/AssetCommand.cs#L134-L169)的基本分类。运行时错误应指出失败阶段；缺少资源时给出路径，版本冲突时给出预期值和实际值。
+退出码沿用[资产命令](../../src/Pipewrench.Cli/Assets/AssetCommand.cs#L134-L169)的基本分类。运行时错误应指出失败阶段；缺少资源时给出路径，版本冲突时给出预期值和实际值。
 
 ## 9. 传统查看器能力覆盖
 

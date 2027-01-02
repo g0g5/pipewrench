@@ -33,6 +33,9 @@ public sealed class DocumentationTests
     [InlineData("README_zhcn.md")]
     [InlineData("docs/design/pwmv-cli-design.md")]
     [InlineData("docs/design/pwmv-implementation-design.md")]
+    [InlineData("src/Pipewrench.Cli/Models/README.md")]
+    [InlineData("src/Pipewrench.Core/Models/README.md")]
+    [InlineData("src/Pwmv.Cli/README.md")]
     public void LocalLinksResolveAfterSharedCodeMoves(string file)
     {
         string path = Path.Combine(ProjectBuilds.Root, file);

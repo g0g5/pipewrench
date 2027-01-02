@@ -1,29 +1,27 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net11.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
     <OutputType>Exe</OutputType>
     <AssemblyName>pwmv</AssemblyName>
+    <PackageId>pwmv</PackageId>
     <VersionPrefix>1.0.0</VersionPrefix>
     <Authors>Pipewrench contributors</Authors>
     <Description>Inspect GoldSrc and Source MDL models and render PNG previews from the command line on Windows x64.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>pwmv</ToolCommandName>
-    <PackageOutputPath>$(MSBuildProjectDirectory)/../../artifacts/tools</PackageOutputPath>
+    <PackageOutputPath>$(RepoRoot)artifacts/tools</PackageOutputPath>
     <PackageLicenseFile>LICENSE.txt</PackageLicenseFile>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="../Pwmv.Core/Pwmv.Core.csproj" />
     <InternalsVisibleTo Include="Pipewrench.Tests" />
-    <None Include="../../LICENSE.txt" Link="LICENSE.txt" Pack="true" PackagePath="/"
+    <None Include="$(RepoRoot)LICENSE.txt" Link="LICENSE.txt" Pack="true" PackagePath="/"
           CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../README.md" Link="README.md" Pack="true" PackagePath="/">
+    <None Update="README.md" Pack="true" PackagePath="/">
       <CopyToPublishDirectory Condition="'$(SelfContained)' == 'true'">PreserveNewest</CopyToPublishDirectory>
     </None>
-    <None Include="../../Native/LZHAM-LICENSE.txt" Pack="true" PackagePath="/" />
+    <None Include="$(RepoRoot)Native/LZHAM-LICENSE.txt" Pack="true" PackagePath="/" />
   </ItemGroup>
 
   <!-- Use the exact runtime pack selected by the SDK. Keep the project's own notices intact. -->

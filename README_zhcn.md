@@ -8,12 +8,24 @@ Pipewrench 是 [Crowbar](https://github.com/ZeqMacaw/Crowbar) 的命令行替代
 
 安装 **.NET 11 SDK**，在仓库根目录打开 PowerShell，选择以下一种方式安装。
 
+### 构建和测试两个工具
+
+在仓库根目录执行以下命令，构建两个工具和测试项目。打包命令把两个工具包写入 `artifacts\tools`。如需单独构建 Pipewrench，运行 `dotnet build src/Pipewrench.Cli -c Release`。
+
+```powershell
+dotnet build -c Release
+dotnet test -c Release
+dotnet pack -c Release
+dotnet run --project src/Pipewrench.Cli -- --help
+dotnet run --project src/Pwmv.Cli -- --help
+```
+
 ### 安装为 .NET 全局工具
 
 在本机开发时，推荐使用这种方式：
 
 ```powershell
-dotnet pack -c Release
+dotnet pack src/Pipewrench.Cli -c Release
 dotnet tool install --global pipewrench --source .\artifacts\tools
 ```
 
@@ -24,7 +36,7 @@ dotnet tool install --global pipewrench --source .\artifacts\tools
 目标机器无需安装 .NET。构建时需要安装 Visual Studio 的“使用 C++ 的桌面开发”工作负载和 Windows SDK。
 
 ```powershell
-dotnet publish -c Release -r win-x64 -p:PublishAot=true
+dotnet publish src/Pipewrench.Cli -c Release -r win-x64 -p:PublishAot=true
 ```
 
 将 `dist\pipewrench.exe` 复制到 `PATH` 中的任意目录即可。
@@ -32,14 +44,14 @@ dotnet publish -c Release -r win-x64 -p:PublishAot=true
 ### 部署到已安装 .NET 11 运行时的机器
 
 ```powershell
-dotnet publish -c Release -r win-x64 --self-contained false -o .\artifacts\publish
+dotnet publish src/Pipewrench.Cli -c Release -r win-x64 --self-contained false -o .\artifacts\publish
 ```
 
 将整个 `artifacts\publish\` 目录复制到目标机器，并将该目录加入 `PATH`。
 
 ## 用 pwmv 预览模型
 
-[pwmv](pwmv/README.md) 是 Windows x64 上的独立命令行查看器。它用 Direct3D 11 离屏绘制 PNG，在多次调用间保留模型和视图状态。着色器已内嵌，运行时无需 Source SDK 或游戏 DLL。
+[pwmv](src/Pwmv.Cli/README.md) 是 Windows x64 上的独立命令行查看器。它用 Direct3D 11 离屏绘制 PNG，在多次调用间保留模型和视图状态。着色器已内嵌，运行时无需 Source SDK 或游戏 DLL。
 
 在仓库根目录用 PowerShell 7 和 .NET 11 SDK 构建两种发行包。每次指定新的输出目录。本机 NuGet 缓存包含所需依赖时，可在发布命令末尾加上 `-RestoreSource "$HOME\.nuget\packages"` 离线构建。
 
@@ -154,4 +166,4 @@ pipewrench decompile -i '.\assets\models' -o '.\source'
 
 ## 许可
 
-Pipewrench 基于 ZeqMacaw 的 [Crowbar 0.74](https://github.com/ZeqMacaw/Crowbar/tree/0d46f3b6a694b74453db407c72c12a9685d8eb1d) 移植，采用 [CC BY-SA 3.0 Unported](LICENSE.txt) 许可。第三方组件许可见 [LICENSE.txt](LICENSE.txt) 和 [LZHAM-LICENSE.txt](Native/LZHAM-LICENSE.txt)。Vortice 和 SharpGen 的许可见[渲染组件声明](pwmv/Pwmv.Core/Rendering/THIRD-PARTY-NOTICES.txt)。自包含查看器另附 .NET 运行时许可和第三方声明。
+Pipewrench 基于 ZeqMacaw 的 [Crowbar 0.74](https://github.com/ZeqMacaw/Crowbar/tree/0d46f3b6a694b74453db407c72c12a9685d8eb1d) 移植，采用 [CC BY-SA 3.0 Unported](LICENSE.txt) 许可。第三方组件许可见 [LICENSE.txt](LICENSE.txt) 和 [LZHAM-LICENSE.txt](Native/LZHAM-LICENSE.txt)。Vortice 和 SharpGen 的许可见[渲染组件声明](src/Pwmv.Core/Rendering/THIRD-PARTY-NOTICES.txt)。自包含查看器另附 .NET 运行时许可和第三方声明。

@@ -8,10 +8,10 @@ namespace Pipewrench.Tests.Pwmv.Architecture;
 
 public sealed class ProjectTests(ProjectBuilds builds) : IClassFixture<ProjectBuilds>
 {
-    private const string Shared = "Shared/Pipewrench.Core.csproj";
-    private const string Viewer = "pwmv/Pwmv.Core";
-    private const string ViewerCli = "pwmv/Pwmv.Cli";
-    private const string OriginalCli = "pipewrench.csproj";
+    private const string Shared = "src/Pipewrench.Core/Pipewrench.Core.csproj";
+    private const string Viewer = "src/Pwmv.Core/Pwmv.Core.csproj";
+    private const string ViewerCli = "src/Pwmv.Cli/Pwmv.Cli.csproj";
+    private const string OriginalCli = "src/Pipewrench.Cli/Pipewrench.Cli.csproj";
 
     [Theory]
     [InlineData(Shared, null, null)]
@@ -25,6 +25,8 @@ public sealed class ProjectTests(ProjectBuilds builds) : IClassFixture<ProjectBu
         if (command != null)
         {
             Assert.True(project.PackAsTool, $"{path} must be packable as a .NET tool.");
+            Assert.Equal(command, project.AssemblyName);
+            Assert.Equal(command, project.PackageId);
             Assert.Equal(command, project.ToolCommandName);
         }
 
@@ -117,14 +119,8 @@ public sealed class ProjectBuilds : IDisposable
     private async Task<Project> BuildProject(string path)
     {
         string project = Path.Combine(Root, path);
-        if (!path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
-        {
-            Assert.True(Directory.Exists(project), $"Missing viewer project directory {path}. See pwmv implementation design §2.1.");
-            var files = Directory.GetFiles(project, "*.csproj");
-            Assert.True(files.Length == 1, $"Expected one viewer project in {path}, found {files.Length}.");
-            project = files[0];
-        }
         Assert.True(File.Exists(project), $"Missing required project {path}. See pwmv implementation design §2.1.");
+        Assert.Single(Directory.GetFiles(Path.GetDirectoryName(project)!, "*.csproj"));
 
         string output = Path.Combine(artifacts.FullName, "result.json");
         var start = new ProcessStartInfo("dotnet")
@@ -136,7 +132,7 @@ public sealed class ProjectBuilds : IDisposable
             ArgumentList =
             {
                 "msbuild", project, "-nologo", "-restore", "-target:Build", $"-property:ArtifactsPath={artifacts.FullName}",
-                "-getProperty:OutputType,PackAsTool,ToolCommandName,TargetPath", "-getItem:ProjectReference",
+                "-getProperty:OutputType,PackAsTool,AssemblyName,PackageId,ToolCommandName,TargetPath", "-getItem:ProjectReference",
                 $"-getResultOutputFile:{output}"
             }
         };
@@ -160,6 +156,8 @@ public sealed class ProjectBuilds : IDisposable
         private readonly string[] references;
         public string OutputType { get; }
         public bool PackAsTool { get; }
+        public string AssemblyName { get; }
+        public string PackageId { get; }
         public string ToolCommandName { get; }
         public string OutputDirectory { get; }
         public HashSet<string> Types { get; } = [];
@@ -171,6 +169,8 @@ public sealed class ProjectBuilds : IDisposable
             string Property(string key) => result.GetProperty("Properties").GetProperty(key).GetString()!;
             OutputType = Property("OutputType");
             PackAsTool = string.Equals(Property("PackAsTool"), "true", StringComparison.OrdinalIgnoreCase);
+            AssemblyName = Property("AssemblyName");
+            PackageId = Property("PackageId");
             ToolCommandName = Property("ToolCommandName");
             references = result.GetProperty("Items").GetProperty("ProjectReference").EnumerateArray()
                 .Select(item => item.GetProperty("FullPath").GetString()!).ToArray();
@@ -195,8 +195,7 @@ public sealed class ProjectBuilds : IDisposable
         public bool References(string path)
         {
             string full = Path.GetFullPath(path, Root);
-            return references.Any(file => string.Equals(file, full, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(Path.GetDirectoryName(file), full, StringComparison.OrdinalIgnoreCase));
+            return references.Contains(full, StringComparer.OrdinalIgnoreCase);
         }
     }
 }

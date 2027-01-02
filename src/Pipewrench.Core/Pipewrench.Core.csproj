@@ -1,8 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net11.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
     <DebugType Condition="'$(PublishAot)' == 'true'">none</DebugType>
   </PropertyGroup>
@@ -12,11 +9,14 @@
     <InternalsVisibleTo Include="Pwmv.Core" />
     <InternalsVisibleTo Include="pwmv" />
     <InternalsVisibleTo Include="Pipewrench.Tests" />
-    <None Include="../Native/lzham_alpha8.dll;../Native/LZHAM-LICENSE.txt"
+    <None Include="$(RepoRoot)Native/lzham_alpha8.dll;$(RepoRoot)Native/LZHAM-LICENSE.txt"
           Condition="'$(PublishAot)' != 'true'"
           Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
-  <Import Project="../Tools/Tools.props" />
+  <ItemGroup>
+    <PackageReference Include="Tomlyn" Version="2.11.2" />
+    <PackageReference Include="ValveKeyValue" Version="0.80.0.542" />
+  </ItemGroup>
 </Project>

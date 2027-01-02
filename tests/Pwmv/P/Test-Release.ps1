@@ -58,8 +58,8 @@ function Install-ReleaseTools {
     }
 }
 
-$viewer = 'pwmv/Pwmv.Cli/Pwmv.Cli.csproj'
-$original = 'pipewrench.csproj'
+$viewer = 'src/Pwmv.Cli/Pwmv.Cli.csproj'
+$original = 'src/Pipewrench.Cli/Pipewrench.Cli.csproj'
 Push-Location $repo
 try {
     if (!$Retest) {

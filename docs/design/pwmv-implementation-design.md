@@ -20,7 +20,7 @@
 
 ### 1.2 支持范围
 
-`pwmv` 与 `upack` 共用[资源包读取器](../../Shared/Packages/PackageReader.cs)。首版的 MDL 版本限制由 [ModelReader](../../pwmv/Pwmv.Core/Models/ModelReader.cs) 在查看器入口执行。`decompile` 和[共享读取器](../../Shared/Models/StudioReader.Main.cs)保留既有版本范围。
+`pwmv` 与 `upack` 共用[资源包读取器](../../src/Pipewrench.Core/Packages/PackageReader.cs)。首版的 MDL 版本限制由 [ModelReader](../../src/Pwmv.Core/Models/ModelReader.cs) 在查看器入口执行。`decompile` 和[共享读取器](../../src/Pipewrench.Core/Models/StudioReader.Main.cs)保留既有版本范围。
 
 | MDL 版本 | 后端 | 验收目标 |
 |---|---|---|
@@ -41,10 +41,11 @@
 ### 2.1 项目划分
 
 ```text
-pipewrench.csproj             现有 CLI
-Shared/
-  Pipewrench.Core.csproj      Profile、游戏模板、资源包和模型读取
-pwmv/
+Pipewrench.slnx               两个工具及测试项目
+Directory.Build.props         仓库根路径与公共构建设置
+src/
+  Pipewrench.Cli/             工具管理、解包和反编译，命令名 pipewrench
+  Pipewrench.Core/            Profile、游戏模板、资源包和模型读取
   Pwmv.Core/                  会话、资源查找、姿态、渲染和图片输出
     GoldSrc/                  MDL v10 的姿态与材质
     Source/                   MDL v44–49 的网格、姿态、VMT 和 VTF
@@ -55,9 +56,9 @@ tests/
 ```
 
 - `Pwmv.Cli` 只负责参数和输出，其余功能都在 `Pwmv.Core` 中，可由其他入口引用。
-- [根项目](../../pipewrench.csproj)排除 `Shared/**` 和 `pwmv/**`。[共享项目](../../Shared/Pipewrench.Core.csproj)编译读取代码，通过 `InternalsVisibleTo` 向调用方和测试开放内部类型。
-- [Profile](../../Shared/Tools/Profiles.cs) 和游戏模板由两端共用。命令专用的 [ToolJson](../../Tools/ToolCommand.cs)、`AssetTask`、解包和反编译的文件写出与报告留在原 CLI。
-- D3D11 和 DXGI 使用 Vortice 绑定。[构建规则](../../pwmv/Pwmv.Core/Rendering/Rendering.props)调用 Windows SDK 的 `fxc` 编译 HLSL，将字节码嵌入程序集。
+- [Pipewrench.Cli](../../src/Pipewrench.Cli/Pipewrench.Cli.csproj) 和 `Pwmv.Core` 分别引用 [Pipewrench.Core](../../src/Pipewrench.Core/Pipewrench.Core.csproj)。共享项目编译读取代码，通过 `InternalsVisibleTo` 向调用方和测试开放内部类型。`Pwmv.Cli` 只直接引用 `Pwmv.Core`。
+- [Profile](../../src/Pipewrench.Core/Tools/Profiles.cs) 和游戏模板由两端共用。命令专用的 [ToolJson](../../src/Pipewrench.Cli/Tools/ToolCommand.cs)、`AssetTask`、解包和反编译的文件写出与报告留在原 CLI。
+- D3D11 和 DXGI 使用 Vortice 绑定。[构建规则](../../src/Pwmv.Core/Rendering/Rendering.props)调用 Windows SDK 的 `fxc` 编译 HLSL，将字节码嵌入程序集。
 - `pwmv` 以 .NET 工具包和 win-x64 目录两种形式发布。`lzham_alpha8.dll` 及其许可文件由共享项目带入两个 CLI 的输出。
 
 ### 2.2 会话进程
@@ -82,15 +83,15 @@ pwmv CLI ── 命名管道 ── 会话进程
 
 1. **Source。** 按 `gameinfo.txt` 的 `SearchPaths` 顺序处理含 `GAME` 的路径 ID，保留重复键。支持组合 ID、`|gameinfo_path|`、`|all_source_engine_paths|`、通配目录、松散目录和资源包。
 2. **跨 AppID 挂载。** `|appid_N|` 通过 Steam 安装信息定位。未安装的内容和无法解析的条目写入警告。
-3. **GoldSrc。** 依次搜索主内容目录、`liblist.gam` 的 `fallback_dir` 继承链和 `valve`。每层按 `_addon`、语言后缀、`_hd`、目录本身的顺序查找，跳过未启用的变体。仅主目录在本层末尾查找 `_downloads`。[挂载选项](../../pwmv/Pwmv.Core/Resources/GoldSrcOptions.cs)按 Profile 的游戏参数、本机设置和语言确定。
-4. **Source 资源包。** [挂载逻辑](../../pwmv/Pwmv.Core/Resources/SourceMounts.cs)按显式路径或通配项解析 VPK、FPX、GMA 和 APK。分卷包按目录文件去重。
+3. **GoldSrc。** 依次搜索主内容目录、`liblist.gam` 的 `fallback_dir` 继承链和 `valve`。每层按 `_addon`、语言后缀、`_hd`、目录本身的顺序查找，跳过未启用的变体。仅主目录在本层末尾查找 `_downloads`。[挂载选项](../../src/Pwmv.Core/Resources/GoldSrcOptions.cs)按 Profile 的游戏参数、本机设置和语言确定。
+4. **Source 资源包。** [挂载逻辑](../../src/Pwmv.Core/Resources/SourceMounts.cs)按显式路径或通配项解析 VPK、FPX、GMA 和 APK。分卷包按目录文件去重。
 5. **本地文件。** Source 模型所在的内容根优先于游戏内容。所有依赖沿用同一查找顺序，并记录实际命中的文件或资源包条目。
 
-`upack` 和 `pwmv` 通过 [PackageArchive.CopyEntry](../../Shared/Packages/PackageArchive.cs) 读取预加载数据、分卷和压缩块。查看器限制单条目的解码大小。
+`upack` 和 `pwmv` 通过 [PackageArchive.CopyEntry](../../src/Pipewrench.Core/Packages/PackageArchive.cs) 读取预加载数据、分卷和压缩块。查看器限制单条目的解码大小。
 
 ### 3.2 模型读取
 
-[StudioReader.Read](../../Shared/Models/StudioReader.cs) 接收主模型数据流和依赖查找回调，返回模型、伴随数据和逐项诊断。`pwmv` 直接使用读取结果，由 [SceneLoader](../../pwmv/Pwmv.Core/Models/SceneLoader.cs) 选择引擎适配器。
+[StudioReader.Read](../../src/Pipewrench.Core/Models/StudioReader.cs) 接收主模型数据流和依赖查找回调，返回模型、伴随数据和逐项诊断。`pwmv` 直接使用读取结果，由 [SceneLoader](../../src/Pwmv.Core/Models/SceneLoader.cs) 选择引擎适配器。
 
 - **统一模型。** 适配器将读取结果转换为骨骼、网格、皮肤、身体组、序列、挂点和命中框等运行时结构，渲染代码使用统一接口。
 - **几何依赖。** Source 网格需要匹配的 VVD 和 VTX。v44–48 只选 `.dx90.vtx`。v49 预览按 `.dx90.vtx`、`.dx11.vtx`、`.dx80.vtx`、`.sw.vtx`、`.vtx` 顺序选取首个校验值匹配的文件。选定后正文损坏即报错。`decompile` 保留其独立的候选顺序。

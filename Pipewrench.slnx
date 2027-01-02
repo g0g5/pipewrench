@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Pipewrench.Cli/Pipewrench.Cli.csproj" />
+    <Project Path="src/Pipewrench.Core/Pipewrench.Core.csproj" />
+    <Project Path="src/Pwmv.Cli/Pwmv.Cli.csproj" />
+    <Project Path="src/Pwmv.Core/Pwmv.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Pipewrench.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -8,7 +8,7 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 $root = [IO.Path]::GetFullPath("$PSScriptRoot/../../..")
 $temp = [IO.Directory]::CreateTempSubdirectory('pwmv-shader-')
-$project = Join-Path $temp.FullName 'pwmv/Pwmv.Core'
+$project = Join-Path $temp.FullName 'src/Pwmv.Core'
 $warm = Join-Path $temp.FullName 'warm'
 
 function Invoke-ShaderBuild([string]$phase, [string]$artifacts) {
@@ -38,7 +38,8 @@ function Get-ProbeDigest {
 
 try {
     # Copy current sources, including pending fixes, without reusing bin or obj.
-    foreach ($dir in 'pwmv/Pwmv.Core', 'Shared', 'Native', 'Tools') {
+    Copy-Item -LiteralPath "$root/Directory.Build.props" -Destination $temp.FullName
+    foreach ($dir in 'src/Pwmv.Core', 'src/Pipewrench.Core', 'Native') {
         foreach ($file in Get-ChildItem -LiteralPath "$root/$dir" -File -Recurse) {
             $relative = [IO.Path]::GetRelativePath($root, $file.FullName)
             if ($relative -match '(^|[\\/])(bin|obj)[\\/]') { continue }

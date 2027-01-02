@@ -88,7 +88,7 @@ public sealed class PackageTests
             Assert.Equal(ViewerReadme, Read(readme));
     }
 
-    private static string ViewerReadme => File.ReadAllText(Path.Combine(ProjectBuilds.Root, "pwmv", "README.md"));
+    private static string ViewerReadme => File.ReadAllText(Path.Combine(ProjectBuilds.Root, "src/Pwmv.Cli/README.md"));
 
     [ReleaseTheory]
     [InlineData(Release.Tool, "pipewrench")]
@@ -117,7 +117,7 @@ public sealed class PackageTests
         }
         CheckImports(Path.Combine(dir, "Pwmv.Core.dll"));
         string notices = File.ReadAllText(Path.Combine(dir, "THIRD-PARTY-NOTICES.txt"));
-        Assert.Contains(File.ReadAllText(Path.Combine(ProjectBuilds.Root, "pwmv/Pwmv.Core/Rendering/THIRD-PARTY-NOTICES.txt")).Trim(), notices);
+        Assert.Contains(File.ReadAllText(Path.Combine(ProjectBuilds.Root, "src/Pwmv.Core/Rendering/THIRD-PARTY-NOTICES.txt")).Trim(), notices);
         Assert.DoesNotContain(files, f => Path.GetExtension(f).ToLowerInvariant() is ".hlsl" or ".hlsli" or ".cso" or ".mdl" or ".vpk"
             || Path.GetFileName(f).ToLowerInvariant() is "fxc.exe" or "dxc.exe" or "d3dcompiler_47.dll");
         var assembly = Assembly.Load(File.ReadAllBytes(Path.Combine(dir, "Pwmv.Core.dll")));

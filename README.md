@@ -8,12 +8,24 @@ Pipewrench is a command-line alternative to [Crowbar](https://github.com/ZeqMaca
 
 Install the **.NET 11 SDK** and open PowerShell in the repository root. Choose one of the following options.
 
+### Build and test both tools
+
+Run these commands from the repository root. The solution builds both tools and the test suite. Packing writes both tool packages to `artifacts\tools`. To build Pipewrench alone, run `dotnet build src/Pipewrench.Cli -c Release`.
+
+```powershell
+dotnet build -c Release
+dotnet test -c Release
+dotnet pack -c Release
+dotnet run --project src/Pipewrench.Cli -- --help
+dotnet run --project src/Pwmv.Cli -- --help
+```
+
 ### Install as a .NET global tool
 
 For use on your development machine, run:
 
 ```powershell
-dotnet pack -c Release
+dotnet pack src/Pipewrench.Cli -c Release
 dotnet tool install --global pipewrench --source .\artifacts\tools
 ```
 
@@ -24,7 +36,7 @@ Run `pipewrench` from any directory to see the available commands. To reinstall 
 Choose this option to run Pipewrench on a PC without .NET. The build requires the **Desktop development with C++** workload in Visual Studio and the Windows SDK.
 
 ```powershell
-dotnet publish -c Release -r win-x64 -p:PublishAot=true
+dotnet publish src/Pipewrench.Cli -c Release -r win-x64 -p:PublishAot=true
 ```
 
 Copy `dist\pipewrench.exe` to a directory on your `PATH`.
@@ -32,14 +44,14 @@ Copy `dist\pipewrench.exe` to a directory on your `PATH`.
 ### Deploy to a PC with the .NET 11 runtime
 
 ```powershell
-dotnet publish -c Release -r win-x64 --self-contained false -o .\artifacts\publish
+dotnet publish src/Pipewrench.Cli -c Release -r win-x64 --self-contained false -o .\artifacts\publish
 ```
 
 Copy the entire `artifacts\publish\` directory to the target PC and add that directory to its `PATH`.
 
 ## Preview models with pwmv
 
-[pwmv](pwmv/README.md) is a separate command-line viewer for Windows x64. It renders PNGs with Direct3D 11 and keeps a model open between commands. Shaders are embedded. Rendering needs no Source SDK or game DLLs.
+[pwmv](src/Pwmv.Cli/README.md) is a separate command-line viewer for Windows x64. It renders PNGs with Direct3D 11 and keeps a model open between commands. Shaders are embedded. Rendering needs no Source SDK or game DLLs.
 
 Build both distributions with PowerShell 7 and the .NET 11 SDK. Use a new output directory each time. For an offline build with a populated local NuGet cache, append `-RestoreSource "$HOME\.nuget\packages"` to the publish command.
 
@@ -51,7 +63,7 @@ dotnet tool install pwmv --tool-path .\artifacts\tools-local --source .\artifact
 
 The tool installs from `pwmv.1.0.0.nupkg`. To run without .NET installed, copy the entire `pwmv-win-x64` directory or extract `pwmv-win-x64.zip` and run `pwmv.exe`. The `build` directory contains intermediate files.
 
-Use a local GoldSrc v10 model directly. For Source v44–49, supply a Pipewrench profile and keep models under `models/` with their companions. See the [PowerShell walkthrough](pwmv/README.md) for a complete session and the [CLI reference](docs/design/pwmv-cli-design.md) (Chinese) for camera, animation and contact sheet commands.
+Use a local GoldSrc v10 model directly. For Source v44–49, supply a Pipewrench profile and keep models under `models/` with their companions. See the [PowerShell walkthrough](src/Pwmv.Cli/README.md) for a complete session and the [CLI reference](docs/design/pwmv-cli-design.md) (Chinese) for camera, animation and contact sheet commands.
 
 **v49 is preview only.** `state` and image results include `unverified_format`. Other versions outside v10 and v44–49 return `unsupported_mdl_version` for a complete IDST header. This limit applies only to `pwmv`.
 
@@ -154,4 +166,4 @@ See [Unpacking and decompilation](docs/design/asset-unpacking-and-model-decompil
 
 ## License
 
-Pipewrench is based on [Crowbar 0.74](https://github.com/ZeqMacaw/Crowbar/tree/0d46f3b6a694b74453db407c72c12a9685d8eb1d) by ZeqMacaw and is licensed under [CC BY-SA 3.0 Unported](LICENSE.txt). Third-party licenses are in [LICENSE.txt](LICENSE.txt) and [LZHAM-LICENSE.txt](Native/LZHAM-LICENSE.txt). See [rendering notices](pwmv/Pwmv.Core/Rendering/THIRD-PARTY-NOTICES.txt) for Vortice and SharpGen. The self-contained viewer includes the .NET runtime license and third-party notices.
+Pipewrench is based on [Crowbar 0.74](https://github.com/ZeqMacaw/Crowbar/tree/0d46f3b6a694b74453db407c72c12a9685d8eb1d) by ZeqMacaw and is licensed under [CC BY-SA 3.0 Unported](LICENSE.txt). Third-party licenses are in [LICENSE.txt](LICENSE.txt) and [LZHAM-LICENSE.txt](Native/LZHAM-LICENSE.txt). See [rendering notices](src/Pwmv.Core/Rendering/THIRD-PARTY-NOTICES.txt) for Vortice and SharpGen. The self-contained viewer includes the .NET runtime license and third-party notices.
