@@ -64,6 +64,8 @@ public sealed class ModelViewer : IDisposable
                 {
                     var caps = active.Describe(candidate.View.Model);
                     var view = Settings.Merge(candidate.View, pose, camera, caps);
+                    // Set skips rendering, so check the projection at the default output size before committing.
+                    if (image == null && camera != null) Rendering.CameraTransform.Create(view.Camera, Images.Default);
                     candidate = active.Evaluate(view, token);
                     next = Snapshot(candidate, active.Scene.Info);
                 }

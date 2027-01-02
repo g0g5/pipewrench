@@ -54,6 +54,27 @@ public sealed class ModelViewerTests
     }
 
     [Fact]
+    public void SetRejectsUnrenderableProjectionWithoutDrawingOrCommitting()
+    {
+        using var box = new Sandbox();
+        using var viewer = Open(box);
+        var before = viewer.State;
+        var result = viewer.Set(new(Frame: 2), before.Camera with { Fov = 1e-50 });
+
+        Assert.False(result.Succeeded);
+        Assert.Equal("render_failed", result.Error.Code);
+        Assert.Equal("render", result.Error.Stage);
+        Assert.Same(before, viewer.State);
+        Assert.False(File.Exists(box.InRoot("renders")));
+
+        string output = box.InRoot("after.png");
+        Assert.True(viewer.RenderPng(output).Succeeded);
+        var trace = JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(output));
+        Assert.Equal(before.Camera.Fov, trace.GetProperty("Fov").GetDouble());
+        Assert.Equal(before.Pose.Frame, trace.GetProperty("Frame").GetDouble());
+    }
+
+    [Fact]
     public void ValidationAndCancellationReturnStructuredErrorsWithoutAdvancingState()
     {
         using var box = new Sandbox();
