@@ -15,7 +15,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../Pwmv.Core/Pwmv.Core.csproj" />
-    <InternalsVisibleTo Include="Pipewrench.Tests" />
+    <InternalsVisibleTo Include="Pwmv.Tests" />
     <None Include="$(RepoRoot)LICENSE.txt" Link="LICENSE.txt" Pack="true" PackagePath="/"
           CopyToOutputDirectory="PreserveNewest" />
     <None Update="README.md" Pack="true" PackagePath="/">

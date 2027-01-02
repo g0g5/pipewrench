@@ -6,7 +6,7 @@
   <ItemGroup>
     <ProjectReference Include="../Pipewrench.Core/Pipewrench.Core.csproj" />
     <InternalsVisibleTo Include="pwmv" />
-    <InternalsVisibleTo Include="Pipewrench.Tests" />
+    <InternalsVisibleTo Include="Pwmv.Tests" />
   </ItemGroup>
 
   <Import Project="Rendering/Rendering.props" Condition="Exists('Rendering/Rendering.props')" />

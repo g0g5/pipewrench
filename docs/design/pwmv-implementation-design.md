@@ -41,7 +41,7 @@
 ### 2.1 项目划分
 
 ```text
-Pipewrench.slnx               两个工具及测试项目
+Pipewrench.slnx               两个工具和两套测试项目
 Directory.Build.props         仓库根路径与公共构建设置
 src/
   Pipewrench.Cli/             工具管理、解包和反编译，命令名 pipewrench
@@ -52,7 +52,10 @@ src/
     Rendering/                D3D11 设备、离屏目标、HLSL、叠加层和 PNG
   Pwmv.Cli/                   参数解析、结果输出和进程入口，命令名 pwmv
 tests/
-  Pwmv/                       CLI、会话、姿态、材质和图像测试
+  Pipewrench.Tests/           工具管理、解包和反编译测试
+  Pwmv.Tests/                 查看器功能测试及跨产品的架构和分发检查
+  Shared/                     两套测试共用的模型、资源包夹具及进程辅助代码
+scripts/                      查看器发布、着色器增量编译检查、分发验证和比较
 ```
 
 - `Pwmv.Cli` 只负责参数和输出，其余功能都在 `Pwmv.Core` 中，可由其他入口引用。
@@ -213,7 +216,7 @@ Source 静态样本可按水平 FOV 65° 重放。用 LOD 0 引用的顶点和�
 | 6. v49 预览 | 覆盖 VTX v7 的两种布局（条带组和条带步长分别为 25/27、33/35 字节），检查几何、骨骼、可解析动画和出图。`state` 和每次出图的结果各含一条 `unverified_format`，可同时报告其他警告 |
 | 7. 发布 | 在没有 Source SDK 的环境中，工具包和目录发布均能完成整个工作流，核对程序只加载自身依赖 |
 
-阶段 1、2 可并行，阶段 3、4 依赖前两个阶段，阶段 5 依赖阶段 4。用[跨版本 CLI 测试](../../tests/Pwmv/V/VersionCliTests.cs)核对版本分派、逐帧画面和失败时的会话清理。在本机用 Half-Life、Half-Life 2 及其章节、Garry’s Mod 和 Entropy : Zero 2 等真实样本复测本地与 `game:` 输入，覆盖打开、检查、调整、出图及关闭。仅有自制夹具的项目单独注明。
+阶段 1、2 可并行，阶段 3、4 依赖前两个阶段，阶段 5 依赖阶段 4。用[跨版本 CLI 测试](../../tests/Pwmv.Tests/Compatibility/VersionCliTests.cs)核对版本分派、逐帧画面和失败时的会话清理。在本机用 Half-Life、Half-Life 2 及其章节、Garry’s Mod 和 Entropy : Zero 2 等真实样本复测本地与 `game:` 输入，覆盖打开、检查、调整、出图及关闭。仅有自制夹具的项目单独注明。
 
 GoldSrc 姿态可先用现有夹具验证。`StudioFile.Gold("guard", "skin.bmp", separateSequence: true)` 与 `StudioFile.SequenceGroup("guard")` 构成一个两帧模型，根骨骼 X 在第 0、0.5、1 帧应为 1.25、2.25、3.25。
 

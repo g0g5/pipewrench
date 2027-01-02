@@ -20,6 +20,16 @@ dotnet run --project src/Pipewrench.Cli -- --help
 dotnet run --project src/Pwmv.Cli -- --help
 ```
 
+可以单独运行任一测试套件。着色器增量编译检查需要 PowerShell 7.3 或更高版本。
+
+```powershell
+dotnet test tests/Pipewrench.Tests -c Release
+dotnet test tests/Pwmv.Tests -c Release
+pwsh -NoProfile -File ./scripts/Test-ShaderIncremental.ps1
+```
+
+分发测试需要 MSVC 和 Windows SDK。运行 `pwsh -NoProfile -File ./scripts/Test-Release.ps1 -OutputDirectory <新目录>`，指定仓库外尚未创建的目录。要比较同一提交和 SDK 下的两次分发结果，在 PowerShell 中运行 `./scripts/Compare-Releases.ps1 -First <第一次输出目录> -Second <第二次输出目录>`。
+
 ### 安装为 .NET 全局工具
 
 在本机开发时，推荐使用这种方式：
@@ -56,7 +66,7 @@ dotnet publish src/Pipewrench.Cli -c Release -r win-x64 --self-contained false -
 在仓库根目录用 PowerShell 7 和 .NET 11 SDK 构建两种发行包。每次指定新的输出目录。本机 NuGet 缓存包含所需依赖时，可在发布命令末尾加上 `-RestoreSource "$HOME\.nuget\packages"` 离线构建。
 
 ```powershell
-pwsh -NoProfile -File .\pwmv\Publish.ps1 -OutputDirectory .\artifacts\viewer
+pwsh -NoProfile -File .\scripts\Publish.ps1 -OutputDirectory .\artifacts\viewer
 dotnet tool install pwmv --tool-path .\artifacts\tools-local --source .\artifacts\viewer --version 1.0.0
 .\artifacts\tools-local\pwmv.exe --help
 ```

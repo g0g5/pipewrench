@@ -20,6 +20,16 @@ dotnet run --project src/Pipewrench.Cli -- --help
 dotnet run --project src/Pwmv.Cli -- --help
 ```
 
+Run either suite independently or check incremental shader compilation with PowerShell 7.3 or later.
+
+```powershell
+dotnet test tests/Pipewrench.Tests -c Release
+dotnet test tests/Pwmv.Tests -c Release
+pwsh -NoProfile -File ./scripts/Test-ShaderIncremental.ps1
+```
+
+The distribution tests require MSVC and the Windows SDK. Run `pwsh -NoProfile -File ./scripts/Test-Release.ps1 -OutputDirectory <new-directory>` with a fresh path outside the checkout. To compare two runs from the same commit and SDK, use `./scripts/Compare-Releases.ps1 -First <first-directory> -Second <second-directory>` in PowerShell.
+
 ### Install as a .NET global tool
 
 For use on your development machine, run:
@@ -56,7 +66,7 @@ Copy the entire `artifacts\publish\` directory to the target PC and add that dir
 Build both distributions with PowerShell 7 and the .NET 11 SDK. Use a new output directory each time. For an offline build with a populated local NuGet cache, append `-RestoreSource "$HOME\.nuget\packages"` to the publish command.
 
 ```powershell
-pwsh -NoProfile -File .\pwmv\Publish.ps1 -OutputDirectory .\artifacts\viewer
+pwsh -NoProfile -File .\scripts\Publish.ps1 -OutputDirectory .\artifacts\viewer
 dotnet tool install pwmv --tool-path .\artifacts\tools-local --source .\artifacts\viewer --version 1.0.0
 .\artifacts\tools-local\pwmv.exe --help
 ```

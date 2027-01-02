@@ -74,7 +74,7 @@ pwmv close -s <id>
 - 模型内部索引从 0 开始。支持名称的参数接受原始索引或精确名称；重名时要求索引。拒绝未知选项、缺少值、重复标量及互斥参数。
 - 数值使用小数点。解析器按参数类型识别负数，不能把所有以 `-` 开头的值都当作新选项。PowerShell 示例对负数、逗号列表和颜色值加引号。
 
-沿用 Pipewrench 的[帮助约定](../../src/Pipewrench.Cli/CommandHelp.cs)和[帮助测试](../../tests/HelpTests.cs)。`pwmv` 无须通过 `pipewrench run` 调用，也不改变现有外部 `hlmv` 工具的含义。
+沿用 Pipewrench 的[帮助约定](../../src/Pipewrench.Cli/CommandHelp.cs)和[帮助测试](../../tests/Pipewrench.Tests/HelpTests.cs)。`pwmv` 无须通过 `pipewrench run` 调用，也不改变现有外部 `hlmv` 工具的含义。
 
 ## 3. 模型路径与游戏环境
 
