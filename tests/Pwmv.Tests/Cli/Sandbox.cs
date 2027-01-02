@@ -15,6 +15,8 @@ internal sealed class Sandbox : IDisposable
 
     public Task<Result> Cli(params string[] args) => Invoke("pwmv.dll", Root, "", args);
 
+    public Task<Result> Consumer(params string[] args) => Invoke(HostAssembly, Root, "", args, consumer: true);
+
     public Sandbox() => Touch("running");
     public bool UseWarp { get; init; }
     public string Model => Path.Combine(Root, "模型 目录", "演示 [1].mdl");
@@ -68,7 +70,7 @@ internal sealed class Sandbox : IDisposable
 
     public void Touch(string name) => File.WriteAllText(InRoot(name), "");
 
-    private async Task<Result> Invoke(string entry, string cwd, string? input, string[] args, string? cancel = null)
+    private async Task<Result> Invoke(string entry, string cwd, string? input, string[] args, string? cancel = null, bool consumer = false)
     {
         var start = new ProcessStartInfo("dotnet")
         {
@@ -87,6 +89,7 @@ internal sealed class Sandbox : IDisposable
         if (entry == HostAssembly)
         {
             start.Environment[TestHost.Home] = Root;
+            if (consumer) start.Environment[TestHost.Consumer] = "1";
             start.Environment[TestHost.Cancel] = cancel;
             start.Environment[TestHost.Warp] = UseWarp ? "1" : "0";
         }

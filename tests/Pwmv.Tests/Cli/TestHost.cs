@@ -12,6 +12,7 @@ internal static class TestHost
     internal const string Home = "PWMV_AT_SANDBOX";
     internal const string Cancel = "PWMV_AT_CANCEL_FILE";
     internal const string Warp = "PWMV_AT_WARP";
+    internal const string Consumer = "PWMV_AT_CONSUMER";
 
     [ModuleInitializer]
     internal static void Start()
@@ -26,6 +27,15 @@ internal static class TestHost
         try
         {
             var args = Environment.GetCommandLineArgs()[1..];
+            // This entry point has no worker dispatch. Children inherit the same restriction.
+            if (Environment.GetEnvironmentVariable(Consumer) == "1")
+            {
+                if (args.Length != 4) throw new ArgumentException("Expected model, output, profile and game directory.");
+                var state = Pwmv.Consumer.Preview.Render(args[0], args[1],
+                    args[2].Length == 0 ? null : args[2], args[3].Length == 0 ? null : args[3]);
+                Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(state));
+                return;
+            }
             using var cancel = new CancellationTokenSource();
             string? signal = Environment.GetEnvironmentVariable(Cancel);
             Environment.SetEnvironmentVariable(Cancel, null); // a client signal must not kill the worker

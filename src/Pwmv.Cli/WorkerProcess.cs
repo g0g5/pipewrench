@@ -3,10 +3,12 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
 
-namespace Pwmv.Core.Session;
+namespace Pwmv.Cli;
 
 internal static class WorkerProcess
 {
+    internal const string Argument = "--session-worker";
+
     // CreateProcess with inheritance disabled also isolates stdin when the caller
     // itself was launched with redirected handles. CREATE_NO_WINDOW detaches the console.
     [StructLayout(LayoutKind.Sequential)]
@@ -34,22 +36,21 @@ internal static class WorkerProcess
     [DllImport("kernel32.dll")]
     private static extern bool CloseHandle(nint handle);
 
-    internal static Registration Launch(string id)
+    internal static Process Launch(string id)
     {
         const int CreateNoWindow = 0x08000000;
         string exe = Environment.ProcessPath!;
         string entry = Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase)
             ? $" \"{Assembly.GetEntryAssembly()!.Location}\"" : "";
         // Only local executable paths and a generated session ID appear on the command line.
-        string arguments = $"\"{exe}\"{entry} {Protocol.Worker} {id}\0";
+        string arguments = $"\"{exe}\"{entry} {Argument} {id}\0";
         StartupInfo startup = new() { Size = Marshal.SizeOf<StartupInfo>() };
         if (!CreateProcessW(exe, arguments.ToCharArray(), 0, 0, false, CreateNoWindow, 0,
             AppContext.BaseDirectory, ref startup, out var info))
             throw new Win32Exception(Marshal.GetLastWin32Error());
         try
         {
-            using var worker = Process.GetProcessById(info.Pid);
-            return Registration.ForProcess(id, worker);
+            return Process.GetProcessById(info.Pid);
         }
         finally
         {

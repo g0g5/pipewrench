@@ -113,10 +113,7 @@ internal static class Arguments
             if (axes.Length != 1) throw Check.Invalid("sheet", "Specify exactly one of --views, --frames or --skins.");
             axis = axes[0];
         }
-        string? output = Absolute(Get("output"), "output");
-        if (output != null && (!Path.GetExtension(output).Equals(".png", StringComparison.OrdinalIgnoreCase)
-            || output.AsSpan(Path.GetPathRoot(output)!.Length).Contains(':')))
-            throw Check.Invalid("output", "The output path must end in .png.");
+        string? output = Get("output") is string path ? Images.OutputPath(path) : null;
         return new(command, id, expected, model, Check.Integer(Get("idle-timeout") ?? "900", "idle-timeout", 0),
             output, section, Get("filter"), command == "set" ? changes : null,
             command == "step" ? Check.Integer(Get("frames") ?? "1", "frames") : 1,

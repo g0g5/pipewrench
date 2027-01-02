@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO.Pipes;
 using System.Security.Principal;
 using System.Text.Json;
@@ -7,9 +8,9 @@ using Pwmv.Core.Contracts;
 
 namespace Pwmv.Core.Session;
 
-internal static class SessionClient
+internal sealed class SessionClient(Func<string, Process> launch)
 {
-    internal static async Task<Reply> Run(Command command, CancellationToken token)
+    internal async Task<Reply> Run(Command command, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (command.Name != "list") return await Send(command, token);
@@ -26,7 +27,7 @@ internal static class SessionClient
         return new(0, sessions);
     }
 
-    private static async Task<Reply> Send(Command command, CancellationToken token)
+    private async Task<Reply> Send(Command command, CancellationToken token)
     {
         bool open = command.Name == "open";
         string id = open ? Registration.NewId() : command.Session!;
@@ -38,7 +39,12 @@ internal static class SessionClient
         bool stale = false;
         try
         {
-            endpoint = open ? WorkerProcess.Launch(id) : Registration.Read(id);
+            if (open)
+            {
+                using var worker = launch(id);
+                endpoint = Registration.ForProcess(id, worker);
+            }
+            else endpoint = Registration.Read(id);
             if (endpoint == null)
                 return Reply.Error(new("session_not_found", $"Session '{id}' was not found."), command.Name, id);
             bool? current = endpoint.IsCurrent(id);

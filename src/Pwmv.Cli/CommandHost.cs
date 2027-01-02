@@ -11,7 +11,7 @@ internal static class CommandHost
 {
     internal static int Run(string[] args, Func<ViewerServices> create, CancellationToken cancellation)
     {
-        if (args is [Protocol.Worker, var id] && Registration.ValidId(id))
+        if (args is [WorkerProcess.Argument, var id] && Registration.ValidId(id))
             return new SessionServer(id, create).Run();
 
         Console.OutputEncoding = new UTF8Encoding(false);
@@ -26,7 +26,7 @@ internal static class CommandHost
             if (Help.Show(args)) return 0;
             var command = Arguments.Parse(args, cancellation);
             session = command.Session;
-            result = SessionClient.Run(command, cancellation).GetAwaiter().GetResult();
+            result = new SessionClient(WorkerProcess.Launch).Run(command, cancellation).GetAwaiter().GetResult();
         }
         catch (ViewerException ex) { result = Reply.Error(ex.Error, name, session); }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)

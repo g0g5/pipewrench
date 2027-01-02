@@ -36,15 +36,17 @@ internal sealed class WarningSummary
         }
     }
 
-    internal JsonNode? ToJson(ModelInfo info)
+    internal JsonNode? ToJson(ModelInfo info) =>
+        JsonSerializer.SerializeToNode(Collect(info), CommandJson.Default.WarningArray);
+
+    internal Warning[] Collect(ModelInfo info)
     {
         // Summaries with no individual IDs can overlap the material details or
         // repeat between cells. Use the largest known count for each exact reason.
         var details = materials.Select(pair => pair.Key with { Count = pair.Value.Count });
-        var unique = info.Warnings.Concat(summaries).Concat(details)
+        return info.Warnings.Concat(summaries).Concat(details)
             .GroupBy(w => w with { Count = null })
             .Select(g => g.Key with { Count = g.Max(w => w.Count) }).ToArray();
-        return JsonSerializer.SerializeToNode(unique, CommandJson.Default.WarningArray);
     }
 }
 

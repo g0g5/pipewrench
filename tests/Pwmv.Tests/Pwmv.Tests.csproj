@@ -2,6 +2,7 @@
   <Import Project="../Shared/Tests.props" />
 
   <ItemGroup>
+    <ProjectReference Include="../Consumers/Pwmv.Consumer/Pwmv.Consumer.csproj" />
     <ProjectReference Include="../../src/Pwmv.Cli/Pwmv.Cli.csproj" />
     <!-- Reader compatibility and architecture tests also run the real Pipewrench CLI. -->
     <ProjectReference Include="../../src/Pipewrench.Cli/Pipewrench.Cli.csproj" />

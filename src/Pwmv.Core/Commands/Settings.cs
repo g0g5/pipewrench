@@ -130,6 +130,36 @@ internal static class Settings
         return values;
     }
 
+    // Build the same settings patch as a session request, without parsing command-line text or serializing it.
+    internal static ViewState Merge(ViewState current, ViewerPose? pose, ViewerCamera? camera, Capabilities caps)
+    {
+        JsonObject patch = new();
+        if (pose?.Sequence is int sequence) patch["sequence"] = sequence;
+        if (pose?.Frame is double frame) patch["frame"] = Finite(frame, "frame");
+        if (pose?.Skin is int skin) patch["skin"] = skin;
+        if (pose?.Lod is int lod) patch["lod"] = lod;
+        if (pose?.Bodygroups is { Count: > 0 } groups)
+        {
+            JsonObject values = new();
+            foreach (var (group, model) in groups) values[group.ToString(CultureInfo.InvariantCulture)] = model;
+            patch["bodygroups"] = values;
+        }
+        if (camera != null)
+        {
+            var target = camera.Target;
+            patch["target"] = new JsonArray(Finite(target.X, "target"), Finite(target.Y, "target"), Finite(target.Z, "target"));
+            patch["distance"] = Finite(camera.Distance, "distance");
+            patch["yaw"] = Finite(camera.Yaw, "yaw");
+            patch["pitch"] = Finite(camera.Pitch, "pitch");
+            patch["roll"] = Finite(camera.Roll, "roll");
+            patch["fov"] = Finite(camera.Fov, "fov");
+        }
+        if (patch.Count == 0) throw Check.Invalid("set", "Specify a pose or camera.");
+        return Merge(current, patch, caps);
+
+        static double Finite(double value, string field) => double.IsFinite(value) ? value : throw Check.Invalid(field);
+    }
+
     internal static ViewState Merge(ViewState current, JsonObject patch, Capabilities caps)
     {
         var model = current.Model;

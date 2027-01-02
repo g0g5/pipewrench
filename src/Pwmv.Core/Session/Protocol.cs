@@ -21,7 +21,6 @@ internal sealed partial class WireJson : JsonSerializerContext;
 internal static class Protocol
 {
     internal const int Version = 1;
-    internal const string Worker = "--session-worker";
     internal const int StartupMs = 15000;
     internal const int ConnectMs = 2000;
     internal const int MaxRequest = 4 * 1024 * 1024;

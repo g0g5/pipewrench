@@ -7,6 +7,20 @@ internal static class Images
 {
     internal static readonly ImageSize Default = new(1024, 1024);
 
+    internal static string OutputPath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) throw Check.Invalid("output");
+        try { path = Path.GetFullPath(path); }
+        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException)
+        {
+            throw Check.Invalid("output", ex.Message);
+        }
+        if (!Path.GetExtension(path).Equals(".png", StringComparison.OrdinalIgnoreCase)
+            || path.AsSpan(Path.GetPathRoot(path)!.Length).Contains(':'))
+            throw Check.Invalid("output", "The output path must end in .png.");
+        return path;
+    }
+
     internal static void Validate(ImageSize size, ImageSize limit)
     {
         if (size.Width < 1 || size.Width > limit.Width)
@@ -79,16 +93,11 @@ internal static class Images
         return renderer.Compose(images, columns, view.Background, token);
     }
 
-    internal static void Publish(string id, string? output, IRenderer renderer, Pixels image, JsonObject result,
+    internal static void Publish(string path, IRenderer renderer, Pixels image, bool overwrite,
         CancellationToken token)
     {
-        string path = output ?? Path.Combine(Path.GetTempPath(), "pwmv", id, $"{Guid.NewGuid():N}.png");
         string directory = Path.GetDirectoryName(path)!;
         string temporary = Path.Combine(directory, $".pwmv-{Guid.NewGuid():N}.tmp");
-        result["image"] = new JsonObject
-        {
-            ["path"] = path, ["width"] = image.Size.Width, ["height"] = image.Size.Height
-        };
         bool created = false;
         string stage = "output";
         try
@@ -103,7 +112,7 @@ internal static class Images
             }
             stage = "publish";
             token.ThrowIfCancellationRequested();
-            File.Move(temporary, path, overwrite: output != null);
+            File.Move(temporary, path, overwrite);
             created = false;
         }
         catch (Exception ex) when (ex is not (ViewerException or OperationCanceledException))
