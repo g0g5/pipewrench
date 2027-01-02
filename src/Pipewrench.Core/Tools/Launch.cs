@@ -44,7 +44,7 @@ public sealed record Launch(string Path, string WorkingDir, string[] Args, Dicti
         };
         foreach (var arg in Args) start.ArgumentList.Add(arg);
         foreach (var (name, value) in Env) start.Environment[name] = value;
-        using var child = detach ? StartDetached(start) : Process.Start(start)!;
+        using var child = detach ? StartDetached(start, token) : Process.Start(start)!;
         if (detach) return 0;
         if (token.CanBeCanceled) child.WaitForExitAsync(token).GetAwaiter().GetResult();
         else child.WaitForExit();
@@ -53,8 +53,13 @@ public sealed record Launch(string Path, string WorkingDir, string[] Args, Dicti
 
     // Windows also inherits the original handles behind a redirected console, even when
     // Process.Start creates new pipes. Keep those originals out of the detached process.
-    private static Process StartDetached(ProcessStartInfo start)
+    private static readonly Lock StandardHandles = new();
+
+    private static Process StartDetached(ProcessStartInfo start, CancellationToken token)
     {
+        // The inheritance flags are process-wide. Restore them before another launch inspects them.
+        using var scope = StandardHandles.EnterScope();
+        token.ThrowIfCancellationRequested();
         const uint inherit = 1;
         var changed = new List<nint>();
         try

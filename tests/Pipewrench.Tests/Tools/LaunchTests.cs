@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Pipewrench.Tools;
 
 namespace Pipewrench.Tests.Tools;
 
@@ -88,6 +89,44 @@ public sealed class LaunchTests : ToolScenario
             result.Stdout.TrimEnd().Split(Environment.NewLine));
         Assert.Equal("child stderr", result.Stderr.Trim());
         Assert.Equal("detach", Preview("probe").GetProperty("mode").GetString());
+    }
+
+    [Fact]
+    public async Task ConcurrentDetachedLaunchesReturnWhileAllChildrenAreRunning()
+    {
+        var script = Path.Combine(Game, "parallel.ps1");
+        File.WriteAllText(script, """
+            $id = $args[0]
+            Set-Content "started-$id" $PID
+            $deadline = [DateTime]::UtcNow.AddSeconds(15)
+            while (!(Test-Path release) -and [DateTime]::UtcNow -lt $deadline) {
+                Start-Sleep -Milliseconds 50
+            }
+            Set-Content "finished-$id" 'done'
+            """);
+        const int count = 4;
+        bool AllPresent(string prefix) => Directory.GetFiles(Game, prefix + "-*").Length == count;
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var starts = Enumerable.Range(0, count).Select(async id =>
+        {
+            var launch = new Launch(PowerShell, Game, ["-NoProfile", "-File", script, id.ToString()], [], "detach");
+            await ready.Task.ConfigureAwait(false);
+            return launch.Start();
+        }).ToArray();
+
+        try
+        {
+            ready.SetResult();
+            var results = await Task.WhenAll(starts).WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.All(results, code => Assert.Equal(0, code));
+            Assert.True(SpinWait.SpinUntil(() => AllPresent("started"), TimeSpan.FromSeconds(10)));
+            Assert.Empty(Directory.GetFiles(Game, "finished-*"));
+        }
+        finally
+        {
+            File.WriteAllText(Path.Combine(Game, "release"), "");
+        }
+        Assert.True(SpinWait.SpinUntil(() => AllPresent("finished"), TimeSpan.FromSeconds(10)));
     }
 
     [Fact]

@@ -5,21 +5,32 @@ using System.Text.Json.Serialization;
 namespace Pipewrench.Tools;
 
 // Field paths in a scan refer to camel-case profile settings. Diff only the
-// settings snapshot, independent of any host's report formatting or schema.
+// settings snapshot. Also capture the profile at planning time to detect later edits.
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
-[JsonSerializable(typeof(Settings))]
+[JsonSerializable(typeof(Profile))]
 internal partial class SnapshotJson : JsonSerializerContext;
 
 public sealed record ProfileChange(string Field, JsonNode? Before, JsonNode? After, bool Overridden);
 
 public sealed class ScanPlan
 {
-    internal ScanPlan(string id, Settings? snapshot)
+    private readonly ProfileStore owner;
+    private readonly Profile? original;
+    private readonly string? expected;
+
+    private ScanPlan(ProfileStore owner, string id, Profile? current, Settings? snapshot)
     {
+        this.owner = owner;
+        original = current;
+        expected = current == null ? null : JsonSerializer.Serialize(current, SnapshotJson.Default.Profile);
         Id = id;
         Next = snapshot;
     }
+
+    internal bool Matches(ProfileStore store, Profile? current) =>
+        ReferenceEquals(owner, store) && ReferenceEquals(original, current) &&
+        (current == null || expected == JsonSerializer.Serialize(current, SnapshotJson.Default.Profile));
 
     public string Id { get; }
     public Settings? Next { get; }
@@ -29,9 +40,9 @@ public sealed class ScanPlan
     public string? Reason { get; private set; }
     public bool Applicable => Status is "NEW" or "CHANGED";
 
-    internal static ScanPlan Compare(string id, Profile? current, Settings? next, bool scan = false)
+    internal static ScanPlan Compare(ProfileStore store, string id, Profile? current, Settings? next, bool scan = false)
     {
-        var plan = new ScanPlan(id, next);
+        var plan = new ScanPlan(store, id, current, next);
         if (next == null)
         {
             plan.Status = "NOT_FOUND";
@@ -82,7 +93,7 @@ public sealed partial class ProfileStore
         return (ids?.Distinct() ?? games.Keys).Select(id =>
         {
             token.ThrowIfCancellationRequested();
-            return ScanPlan.Compare(id, Profiles.GetValueOrDefault(id), games.GetValueOrDefault(id), scan: true);
+            return ScanPlan.Compare(this, id, Profiles.GetValueOrDefault(id), games.GetValueOrDefault(id), scan: true);
         }).ToArray();
     }
 
@@ -93,21 +104,22 @@ public sealed partial class ProfileStore
         Settings? next = profile.Template == null
             ? Discovery.Probe(profile.Snapshot.Name!, profile.Engine(), profile.Directory())
             : Discovery.Steam(diagnostic, token).GetValueOrDefault(profile.Template);
-        return ScanPlan.Compare(id, profile, next);
+        return ScanPlan.Compare(this, id, profile, next);
     }
 
     /// <summary>Apply a selected change in memory. Call Save once after applying the selection.</summary>
     public string Apply(ScanPlan plan)
     {
         if (!plan.Applicable) return "skipped";
-        if (Profiles.TryGetValue(plan.Id, out var current))
+        var current = Profiles.GetValueOrDefault(plan.Id);
+        if (!plan.Matches(this, current)) throw new InvalidDataException($"Profile conflict: {plan.Id}");
+        if (current != null)
         {
-            if (plan.Status == "NEW" || plan.Next!.Builtins.Keys.Intersect(current.CustomTools.Keys).Any())
+            if (plan.Next!.Builtins.Keys.Intersect(current.CustomTools.Keys).Any())
                 throw new InvalidDataException($"Profile conflict: {plan.Id}");
             current.Snapshot = plan.Next;
             return "refreshed";
         }
-        if (plan.Status != "NEW") throw new InvalidDataException($"Missing profile: {plan.Id}");
         Set(new Profile { Id = plan.Id, Template = plan.Id, Snapshot = plan.Next! });
         return "created";
     }
