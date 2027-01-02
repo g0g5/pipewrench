@@ -23,4 +23,19 @@ New-Item -ItemType Directory -Path $root | Out-Null
 if ($LASTEXITCODE) { throw "dotnet pack failed ($LASTEXITCODE)" }
 & dotnet publish @build -r win-x64 --self-contained true -o $publish
 if ($LASTEXITCODE) { throw "dotnet publish failed ($LASTEXITCODE)" }
-[IO.Compression.ZipFile]::CreateFromDirectory($publish, "$publish.zip")
+# Stable entry order and timestamps let Compare-Releases verify the ZIP itself.
+$files = [IO.Directory]::GetFiles($publish, '*', [IO.SearchOption]::AllDirectories)
+[Array]::Sort($files, [StringComparer]::Ordinal)
+$zip = [IO.Compression.ZipFile]::Open("$publish.zip", 'Create')
+try {
+    foreach ($file in $files) {
+        $entry = $zip.CreateEntry([IO.Path]::GetRelativePath($publish, $file).Replace('\', '/'))
+        $entry.LastWriteTime = [DateTimeOffset]::new(1980, 1, 1, 0, 0, 0, [TimeSpan]::Zero)
+        $inputFile = [IO.File]::OpenRead($file)
+        try {
+            $outputFile = $entry.Open()
+            try { $inputFile.CopyTo($outputFile) }
+            finally { $outputFile.Dispose() }
+        } finally { $inputFile.Dispose() }
+    }
+} finally { $zip.Dispose() }
