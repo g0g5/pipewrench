@@ -140,10 +140,11 @@ internal sealed class AssetBatch
                     handler.Process(task);
                 task.Finish();
             }
-            catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+            catch (Exception ex) when (ex is not OutOfMemoryException)
             {
+                if (item.FilesWritten > 0 || item.PlannedOutputs?.Count > 0) item.Status = "partial";
+                if (ex is OperationCanceledException) throw;
                 task.Error("processing_error", source, ex.Message);
-                if (item.FilesWritten > 0) item.Status = "partial";
             }
         }
         Selection?.AddDiagnostics(diagnostics);

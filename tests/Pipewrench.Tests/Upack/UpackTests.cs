@@ -790,7 +790,9 @@ public sealed class UpackTests : IDisposable
 
         Assert.True(result.Cancelled);
         Assert.Equal("cancelled", Assert.Single(result.Diagnostics).Code);
-        Assert.Equal(1, Assert.Single(result.Items).FilesWritten);
+        var interrupted = Assert.Single(result.Items);
+        Assert.Equal(1, interrupted.FilesWritten);
+        Assert.Equal("partial", interrupted.Status);
         Assert.Equal(130, AssetCommand.Run(["upack", "-i", At("packs"), "-o", At("out")], cancellation.Token));
         Assert.Equal(new[] { "1.apk" }, handler.Started);
         Assert.Equal("complete", Read("first"));
