@@ -1,46 +1,54 @@
 ## Overview
 
-Pipewrench is a modern command-line alternative to Crowbar for Source and GoldSrc games. Written in C# on .NET 11, it lets people, AI agents, and automation scripts manage development tools per game, unpack game assets, and decompile models.
-
-Pipewrench currently supports only Windows x64. Support for macOS and Linux may be added in the future.
+Pipewrench and pwmv are Windows x64 tools written in C# on .NET 11 for managing Source and GoldSrc development tools, unpacking archives, decompiling models and rendering model previews.
 
 ## Tech Stack
 
 - Language: C#
 - Runtime / Framework: .NET 11 (`net11.0`)
-- Key Dependencies: Tomlyn (TOML profiles), ValveKeyValue (Steam metadata), native LZHAM Alpha8 (Titanfall archives), xUnit (tests)
+- Key Dependencies: Tomlyn, ValveKeyValue, native LZHAM Alpha8, Vortice (Direct3D 11 and DXGI), xUnit
 - Package Manager: NuGet
 
 ## Structural Map
 
 ```text
 pipewrench/
-|- pipewrench.csproj  # Builds the CLI, imports Tools/Tools.props, and copies native dependencies.
-|- Program.cs         # Dispatches profile, tool, run, upack, and decompile.
-|- Tools/             # Steam discovery, game profiles, tool configuration, and launch.
-|- Assets/            # Batch processing, dry runs, output paths, and reports shared by upack and decompile.
-|- Packages/          # Archive readers and extraction for upack.
-|- Models/            # MDL version dispatch, companion files, and decompilation.
-|  \- Studio/         # Version-specific readers and writers ported from Crowbar.
-|- Native/            # LZHAM Alpha8 DLL, license, and rebuild script.
-|- docs/design/       # CLI behavior and output contracts.
-\- tests/             # xUnit tests and isolated CLI runner.
-   |- Tools/          # Game discovery, profiles, and tool launch.
-   |- Upack/          # Archive fixtures and extraction tests.
-   \- Models/         # Model fixtures and reference outputs in Golden/.
+|- Pipewrench.slnx               # Both products and their tests
+|- Directory.Build.props         # Repository root and shared .NET defaults
+|- src/
+|  |- Pipewrench.Cli/            # Arguments, prompts, reports, exit codes and bundled skill
+|  |- Pipewrench.Core/           # Profiles, tool launches, asset batches and archive operations
+|  |  \- Models/                 # Shared Studio readers and data, writers under Decompilation/
+|  |- Pwmv.Cli/                  # Viewer commands, terminal output and worker startup
+|  \- Pwmv.Core/                 # In-process viewer, sessions, resources and animation
+|     \- Rendering/              # D3D11 renderer and HLSL build rules
+|- Native/                       # LZHAM DLL, static library, license and rebuild script
+|- scripts/                      # Publishing, release checks and shader regression checks
+|- docs/design/                  # CLI contracts and implementation notes
+\- tests/
+   |- Pipewrench.Tests/          # Tools, archives and golden decompilation tests
+   |- Pwmv.Tests/                # Viewing, compatibility, architecture and distribution tests
+   |- Shared/                    # Authored fixtures and process helpers
+   \- Consumers/                 # Test hosts compiled against each Core library
 ```
 
 ## Commands
 
 ```powershell
-# Build the project and check for type errors.
-dotnet build
+# Build and test both products from the repository root.
+dotnet build -c Release
+dotnet test -c Release
 
-# Run the xUnit suite.
-dotnet test tests
+# Run one product's suite.
+dotnet test tests/Pipewrench.Tests -c Release
+dotnet test tests/Pwmv.Tests -c Release
 
-# Show CLI usage from the project root.
-dotnet run
+# Run the CLI for the product you are changing.
+dotnet run --project src/Pipewrench.Cli -- --help
+dotnet run --project src/Pwmv.Cli -- --help
+
+# Pack both tools into artifacts/tools.
+dotnet pack -c Release
 ```
 
 ## Workflows

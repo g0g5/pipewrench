@@ -7,7 +7,6 @@
   <ItemGroup>
     <InternalsVisibleTo Include="pipewrench" />
     <InternalsVisibleTo Include="Pwmv.Core" />
-    <InternalsVisibleTo Include="pwmv" />
     <InternalsVisibleTo Include="Pipewrench.Tests" />
     <InternalsVisibleTo Include="Pwmv.Tests" />
     <None Include="$(RepoRoot)Native/lzham_alpha8.dll;$(RepoRoot)Native/LZHAM-LICENSE.txt"

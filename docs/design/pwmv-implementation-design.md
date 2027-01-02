@@ -45,21 +45,20 @@ Pipewrench.slnx               两个工具和两套测试项目
 Directory.Build.props         仓库根路径与公共构建设置
 src/
   Pipewrench.Cli/             参数、交互、报告和命令入口，命令名 pipewrench
-  Pipewrench.Core/            配置与工具管理、归档读写、模型读取与反编译
-  Pwmv.Core/                  会话、资源查找、姿态、渲染和图片输出
+  Pipewrench.Core/            配置与工具管理、归档读取与提取、模型读取与反编译
+  Pwmv.Core/                  进程内查看、会话、资源查找、姿态、渲染和图片输出
     GoldSrc/                  MDL v10 的姿态与材质
     Source/                   MDL v44–49 的网格、姿态、VMT 和 VTF
     Rendering/                D3D11 设备、离屏目标、HLSL、叠加层和 PNG
-  Pwmv.Cli/                   参数解析、结果输出和进程入口，命令名 pwmv
+  Pwmv.Cli/                   参数解析、终端输出和工作进程启动，命令名 pwmv
 tests/
   Pipewrench.Tests/           工具管理、解包和反编译测试
-  Consumers/Pipewrench.Consumer/ 仅通过 Pipewrench.Core 公开接口调用操作的测试类库
   Pwmv.Tests/                 查看器功能测试及跨产品的架构和分发检查
   Shared/                     两套测试共用的模型、资源包夹具及进程辅助代码
+  Consumers/                  分别只引用对应 Core 项目的外部调用示例
 scripts/                      查看器发布、着色器增量编译检查、分发验证和比较
 ```
 
-- `Pwmv.Cli` 只负责参数和输出，其余功能都在 `Pwmv.Core` 中，可由其他入口引用。
 - [Pipewrench.Cli](../../src/Pipewrench.Cli/Pipewrench.Cli.csproj) 和 `Pwmv.Core` 分别引用 [Pipewrench.Core](../../src/Pipewrench.Core/Pipewrench.Core.csproj)。`Pwmv.Cli` 只直接引用 `Pwmv.Core`。Pipewrench 的独立构建无需查看器、Vortice 或着色器工具链。
 - 两端共用 [Profile](../../src/Pipewrench.Core/Tools/Profiles.cs)、游戏模板、归档和模型读取器。四项目方案让其他 .NET 宿主能直接调用完整操作，代价是查看器分发包也会携带写入器。将 [Studio 数据与读取器](../../src/Pipewrench.Core/Models/README.md) 和 [反编译写入器](../../src/Pipewrench.Core/Models/Decompilation/README.md) 分目录维护，后续可根据同一 SDK 和配置下的包体积实测结果评估是否拆分程序集。
 - [AssetOperations](../../src/Pipewrench.Core/Assets/AssetOperations.cs) 提供 `Decompile`、`List` 和 `Extract`，接收类型化请求和取消令牌。每次调用独立管理输入、伴随文件和输出路径。模型按组检查冲突，归档按条目发布。取消时返回已完成的工作和诊断，清理尚未发布的临时文件。
@@ -67,7 +66,15 @@ scripts/                      查看器发布、着色器增量编译检查、�
 - D3D11 和 DXGI 使用 Vortice 绑定。[构建规则](../../src/Pwmv.Core/Rendering/Rendering.props)调用 Windows SDK 的 `fxc` 编译 HLSL，将字节码嵌入程序集。
 - `pwmv` 以 .NET 工具包和 win-x64 目录两种形式发布。`lzham_alpha8.dll` 及其许可文件由共享项目带入两个 CLI 的输出。
 
-### 2.2 会话进程
+在 Windows x64 上使用 .NET SDK 11.0.100，在同一路径分别干净检出 `e483050` 和 `1181bec`，运行 `dotnet pack -c Release`。迁入反编译写入器、批处理和工具管理后，pwmv 工具包从 1,392,160 字节增至 1,569,399 字节（+12.7%），全部条目解压后从 3,461,351 字节增至 4,118,243 字节。两次构建的 `Pipewrench.Core.dll` 分别为 475,648 和 910,848 字节。该差值覆盖整个操作层迁移。保留四项目布局，若发布体积成为限制，可据此评估单独拆出写入器的收益。
+
+### 2.2 进程内调用
+
+.NET 11 应用可以直接引用 [Pwmv.Core](../../src/Pwmv.Core/Pwmv.Core.csproj)。[ModelViewer.Open](../../src/Pwmv.Core/ModelViewer.cs) 在调用进程加载模型并创建渲染器。成功后，调用方通过 `State` 读取快照，使用 `Set` 更新姿态或相机，使用 `RenderPng` 写出图片，最后通过 `Dispose` 释放资源。操作结果包含成功值或结构化错误，快照保留版本号和警告。见[独立调用示例](../../tests/Consumers/Pwmv.Consumer/Preview.cs)。
+
+进程内查看器和会话共用 [ViewEngine](../../src/Pwmv.Core/ViewEngine.cs) 的场景加载、姿态计算、渲染和提交逻辑。只渲染当前状态时版本号保持不变。将相机或姿态调整与图片路径一同传给 `RenderPng` 时，图片写入失败或提交前取消都会保留上一次成功的状态。
+
+### 2.3 会话进程
 
 ```text
 pwmv CLI ── 命名管道 ── 会话进程
@@ -75,7 +82,7 @@ pwmv CLI ── 命名管道 ── 会话进程
                           └─ D3D11 绘制 → 读回 → PNG 或拼图
 ```
 
-每个会话对应一个后台进程，由它独占模型、GPU 资源和会话状态。CLI 取得结果后立即退出。
+每个 CLI 会话对应一个后台进程，由它独占模型、GPU 资源和会话状态。[Pwmv.Cli](../../src/Pwmv.Cli/WorkerProcess.cs) 提供启动函数并分派私有工作进程参数。[SessionClient](../../src/Pwmv.Core/Session/SessionClient.cs) 只在 `open` 时调用启动函数。帮助和其它客户端命令无需创建渲染器。CLI 取得结果后立即退出。
 
 - **登记。** 当前用户的私有目录保存会话 ID、管道名、进程身份和协议版本。`list` 连接端点确认存活，不能只检查 PID。管道仅允许当前用户访问。
 - **协议。** 使用带长度前缀的 UTF-8 JSON，包含协议版本、请求 ID、命令、预期版本和参数。客户端先把本地路径转换为绝对路径。取消通知使用独立的接收路径，不在待取消的请求之后排队。

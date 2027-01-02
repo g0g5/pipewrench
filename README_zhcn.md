@@ -174,6 +174,36 @@ pipewrench decompile -i '.\assets\models' -o '.\source'
 
 输出路径、JSON 报告和退出码详见[资源解包与模型反编译](docs/design/asset-unpacking-and-model-decompilation.md)。
 
+## 从 .NET 调用两个库
+
+在 Windows x64 的 .NET 11 项目中，处理资源和配置时引用 [Pipewrench.Core](src/Pipewrench.Core/Pipewrench.Core.csproj)，查看模型时引用 [Pwmv.Core](src/Pwmv.Core/Pwmv.Core.csproj)。两个库都从源码构建，命令行工具单独安装。
+
+以下示例预览解包路径，不写入文件。可从 `plan.Diagnostics` 和各项的 `Diagnostics` 获取诊断信息。
+
+```csharp
+using Pipewrench.Assets;
+
+var plan = AssetOperations.Extract(new("pak01_dir.vpk", "assets", DryRun: true, Includes: ["models/"]));
+foreach (var item in plan.Items)
+    foreach (var path in item.PlannedOutputs ?? [])
+        Console.WriteLine(path);
+```
+
+`AssetOperations.List` 读取包索引，`AssetOperations.Decompile` 反编译模型。`Pipewrench.Tools.ProfileStore.Load()` 读取 CLI 使用的配置，也可以传入 TOML 文件路径，让应用使用独立配置。
+
+以下示例在当前进程打开本地 GoldSrc v10 模型并写入 PNG。图片保存成功后，相机参数才会生效。`using` 在使用结束时释放场景和渲染资源。
+
+```csharp
+using Pwmv.Core;
+
+var opened = ModelViewer.Open(@"models\guard.mdl");
+if (!opened.Succeeded) throw new InvalidOperationException(opened.Error.Message);
+using var viewer = opened.Value;
+var camera = viewer.State.Camera with { Yaw = 45 };
+var shot = viewer.RenderPng("guard.png", 800, 600, camera: camera);
+if (!shot.Succeeded) throw new InvalidOperationException(shot.Error.Message);
+```
+
 ## 许可
 
 Pipewrench 基于 ZeqMacaw 的 [Crowbar 0.74](https://github.com/ZeqMacaw/Crowbar/tree/0d46f3b6a694b74453db407c72c12a9685d8eb1d) 移植，采用 [CC BY-SA 3.0 Unported](LICENSE.txt) 许可。第三方组件许可见 [LICENSE.txt](LICENSE.txt) 和 [LZHAM-LICENSE.txt](Native/LZHAM-LICENSE.txt)。Vortice 和 SharpGen 的许可见[渲染组件声明](src/Pwmv.Core/Rendering/THIRD-PARTY-NOTICES.txt)。自包含查看器另附 .NET 运行时许可和第三方声明。

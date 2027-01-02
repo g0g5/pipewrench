@@ -29,13 +29,42 @@ public sealed class ProjectTests(ProjectBuilds builds) : IClassFixture<ProjectBu
             Assert.Equal(command, project.ToolCommandName);
         }
 
-        if (dependency != null)
-            Assert.True(project.References(dependency), $"{path} must reference {dependency}.");
-        foreach (string forbidden in new[] { OriginalCli, ViewerCli, Viewer })
+        Assert.Equal(command != null, project.IsPackable);
+        if (dependency == null) Assert.Empty(project.References);
+        else Assert.Equal(Path.GetFullPath(dependency, Repository.Root), Assert.Single(project.References), ignoreCase: true);
+
+        if (path is Shared or OriginalCli)
         {
-            if (forbidden != dependency)
-                Assert.False(project.References(forbidden), $"{path} must not reference {forbidden}.");
+            Assert.Empty(project.Shaders);
+            Assert.DoesNotContain(project.Packages, name =>
+                name.StartsWith("Vortice.") || name.StartsWith("Microsoft.Windows.SDK.CPP"));
         }
+    }
+
+    [Theory]
+    [InlineData("Pipewrench", Shared)]
+    [InlineData("Pwmv", Viewer)]
+    public async Task ConsumersBuildAgainstOnlyTheirPublicCore(string product, string core)
+    {
+        string name = product + ".Consumer";
+        var consumer = await builds.Build($"tests/Consumers/{name}/{name}.csproj");
+        Assert.Equal(Path.GetFullPath(core, Repository.Root), Assert.Single(consumer.References), ignoreCase: true);
+        Assert.DoesNotContain(name, (await builds.Build(core)).Friends);
+    }
+
+    [Fact]
+    public async Task ViewerCliOwnsWorkerStartupAndTerminalOutput()
+    {
+        var core = await builds.Build(Viewer);
+        var cli = await builds.Build(ViewerCli);
+        foreach (string type in new[] { "Arguments", "CommandHost", "WorkerProcess" })
+        {
+            Assert.Contains(type, cli.Types);
+            Assert.DoesNotContain(type, core.Types);
+        }
+        Assert.DoesNotContain("System.Console", core.AssemblyReferences);
+        Assert.DoesNotContain(core.PublicTypes, name => name.StartsWith("Pwmv.Core.Rendering."));
+        Assert.DoesNotContain("pwmv", (await builds.Build(Shared)).Friends);
     }
 
     [Fact]
@@ -145,7 +174,10 @@ public sealed class ProjectBuilds : IDisposable
             ArgumentList =
             {
                 "msbuild", project, "-nologo", "-restore", "-target:Build", $"-property:ArtifactsPath={artifacts.FullName}",
-                "-getProperty:OutputType,PackAsTool,AssemblyName,PackageId,ToolCommandName,TargetPath", "-getItem:ProjectReference",
+                // The SDK otherwise adds transitive references to ProjectReference during Build.
+                "-property:DisableTransitiveProjectReferences=true",
+                "-getProperty:OutputType,PackAsTool,IsPackable,AssemblyName,PackageId,ToolCommandName,TargetPath",
+                "-getItem:ProjectReference,PackageReference,PwmvShader,InternalsVisibleTo",
                 $"-getResultOutputFile:{output}"
             }
         };
@@ -166,7 +198,11 @@ public sealed class ProjectBuilds : IDisposable
 
     internal sealed class Project
     {
-        private readonly string[] references;
+        public string[] References { get; }
+        public string[] Packages { get; }
+        public string[] Shaders { get; }
+        public string[] Friends { get; }
+        public bool IsPackable { get; }
         public string OutputType { get; }
         public bool PackAsTool { get; }
         public string AssemblyName { get; }
@@ -187,8 +223,13 @@ public sealed class ProjectBuilds : IDisposable
             AssemblyName = Property("AssemblyName");
             PackageId = Property("PackageId");
             ToolCommandName = Property("ToolCommandName");
-            references = result.GetProperty("Items").GetProperty("ProjectReference").EnumerateArray()
-                .Select(item => item.GetProperty("FullPath").GetString()!).ToArray();
+            IsPackable = bool.Parse(Property("IsPackable"));
+            string[] Items(string name, string key = "Identity") => result.GetProperty("Items").GetProperty(name)
+                .EnumerateArray().Select(item => item.GetProperty(key).GetString()!).ToArray();
+            References = Items("ProjectReference", "FullPath");
+            Packages = Items("PackageReference");
+            Shaders = Items("PwmvShader");
+            Friends = Items("InternalsVisibleTo");
             string assembly = Property("TargetPath");
             OutputDirectory = Path.GetDirectoryName(assembly)!;
             using var pe = new PEReader(File.OpenRead(assembly));
@@ -208,12 +249,6 @@ public sealed class ProjectBuilds : IDisposable
                 if (type.Attributes.HasFlag(System.Reflection.TypeAttributes.Public)) PublicTypes.Add($"{ns}.{name}");
                 if (ns.StartsWith("Pipewrench.", StringComparison.Ordinal)) QualifiedTypes.Add($"{ns}.{name}");
             }
-        }
-
-        public bool References(string path)
-        {
-            string full = Path.GetFullPath(path, Repository.Root);
-            return references.Contains(full, StringComparer.OrdinalIgnoreCase);
         }
     }
 }

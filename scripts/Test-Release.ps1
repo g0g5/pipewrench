@@ -74,6 +74,7 @@ try {
             [IO.Compression.ZipFile]::CreateFromDirectory("$root/独立 目录", $ArchivePath)
         }
         [IO.Compression.ZipFile]::ExtractToDirectory($ArchivePath, "$root/解包 目录")
+        Invoke-ReleaseDotnet (@('publish', $original, '-r', 'win-x64', '--self-contained', 'false', '-o', "$root/框架依赖") + $build)
         Invoke-ReleaseDotnet (@('publish', $original, '-r', 'win-x64', '-p:PublishAot=true', '-o', "$root/原生 工具") + $build)
         Get-FileHash -Algorithm SHA256 -LiteralPath (@((Get-ChildItem "$root/feed/*.nupkg").FullName) + $ArchivePath) |
             Export-Csv "$root/packages.csv"

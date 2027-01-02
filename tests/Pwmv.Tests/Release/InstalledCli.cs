@@ -30,7 +30,7 @@ internal sealed class InstalledCli(string kind, string id, string scenario)
         foreach (var key in new[] { "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "DOTNET_CLI_HOME" })
             start.Environment[key] = Work;
         start.Environment["PATH"] = Environment.SystemDirectory;
-        if (kind != Release.Tool)
+        if (kind is not (Release.Tool or Release.Framework))
             start.Environment["DOTNET_ROOT"] = start.Environment["DOTNET_ROOT_X64"] = At("no-shared-runtime");
         foreach (string arg in args) start.ArgumentList.Add(arg);
         using var process = Process.Start(start)!;

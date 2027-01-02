@@ -174,6 +174,36 @@ If multiple archives contain the same path, the last successful write wins. If t
 
 See [Unpacking and decompilation](docs/design/asset-unpacking-and-model-decompilation.md) (Chinese) for output paths, JSON reports, and exit codes.
 
+## Use the libraries from .NET
+
+In a .NET 11 project on Windows x64, add a project reference to [Pipewrench.Core](src/Pipewrench.Core/Pipewrench.Core.csproj) for asset or profile operations, or [Pwmv.Core](src/Pwmv.Core/Pwmv.Core.csproj) for viewing. Both are built from source. The tool packages install the commands separately.
+
+Preview the paths that would be written without creating any files. Check `plan.Diagnostics` and each item's `Diagnostics` for problems.
+
+```csharp
+using Pipewrench.Assets;
+
+var plan = AssetOperations.Extract(new("pak01_dir.vpk", "assets", DryRun: true, Includes: ["models/"]));
+foreach (var item in plan.Items)
+    foreach (var path in item.PlannedOutputs ?? [])
+        Console.WriteLine(path);
+```
+
+`AssetOperations.List` reads an archive index and `AssetOperations.Decompile` converts a model. Use `Pipewrench.Tools.ProfileStore.Load()` to access the same profiles as the CLI. Pass a TOML path to isolate a host's settings.
+
+Open a local GoldSrc v10 model and write a PNG in the caller's process. The viewer commits the camera change when the image is saved. Dispose it to release the scene and renderer.
+
+```csharp
+using Pwmv.Core;
+
+var opened = ModelViewer.Open(@"models\guard.mdl");
+if (!opened.Succeeded) throw new InvalidOperationException(opened.Error.Message);
+using var viewer = opened.Value;
+var camera = viewer.State.Camera with { Yaw = 45 };
+var shot = viewer.RenderPng("guard.png", 800, 600, camera: camera);
+if (!shot.Succeeded) throw new InvalidOperationException(shot.Error.Message);
+```
+
 ## License
 
 Pipewrench is based on [Crowbar 0.74](https://github.com/ZeqMacaw/Crowbar/tree/0d46f3b6a694b74453db407c72c12a9685d8eb1d) by ZeqMacaw and is licensed under [CC BY-SA 3.0 Unported](LICENSE.txt). Third-party licenses are in [LICENSE.txt](LICENSE.txt) and [LZHAM-LICENSE.txt](Native/LZHAM-LICENSE.txt). See [rendering notices](src/Pwmv.Core/Rendering/THIRD-PARTY-NOTICES.txt) for Vortice and SharpGen. The self-contained viewer includes the .NET runtime license and third-party notices.

@@ -20,7 +20,7 @@ internal sealed class ReleaseTheoryAttribute : TheoryAttribute
 internal static class Release
 {
     internal static string Root => Environment.GetEnvironmentVariable("PWMV_RELEASE_ROOT")!;
-    internal const string Tool = "本地 工具", DirectoryBuild = "独立 目录", Zip = "解包 目录", Aot = "原生 工具";
+    internal const string Tool = "本地 工具", DirectoryBuild = "独立 目录", Zip = "解包 目录", Aot = "原生 工具", Framework = "框架依赖";
     internal static string Folder(string kind) => Path.Combine(Root, kind);
     internal static string Payload(string kind, string id) => kind != Tool ? Folder(kind) :
         Path.GetDirectoryName(Assert.Single(Directory.GetFiles(Path.Combine(Folder(kind), ".store", id),
@@ -69,6 +69,10 @@ public sealed class PackageTests
         var ns = spec.Name.Namespace;
         var metadata = spec.Element(ns + "metadata")!;
         Assert.Equal(id, metadata.Element(ns + "id")?.Value);
+        string project = id == "pwmv" ? "Pwmv.Cli" : "Pipewrench.Cli";
+        string version = XDocument.Load(Path.Combine(Repository.Root, "src", project, project + ".csproj"))
+            .Descendants("VersionPrefix").Single().Value;
+        Assert.Equal(version, metadata.Element(ns + "version")?.Value);
         Assert.Equal("DotnetTool", metadata.Descendants(ns + "packageType").Single().Attribute("name")?.Value);
         var license = metadata.Element(ns + "license")!;
         Assert.Equal("file", license.Attribute("type")?.Value);
@@ -83,14 +87,14 @@ public sealed class PackageTests
         Assert.True(!string.IsNullOrWhiteSpace(readme) && !string.IsNullOrWhiteSpace(description) &&
             description != "Package Description", $"{id} nuspec readme='{readme}', description='{description}'");
         Assert.Contains(id, Read(readme), StringComparison.OrdinalIgnoreCase);
-        if (id == "pwmv")
-            Assert.Equal(ViewerReadme, Read(readme));
+        Assert.Equal(id == "pwmv" ? ViewerReadme : File.ReadAllText(Path.Combine(Repository.Root, "README.md")), Read(readme));
     }
 
     private static string ViewerReadme => File.ReadAllText(Path.Combine(Repository.Root, "src/Pwmv.Cli/README.md"));
 
     [ReleaseTheory]
     [InlineData(Release.Tool, "pipewrench")]
+    [InlineData(Release.Framework, "pipewrench")]
     [InlineData(Release.Tool, "pwmv")]
     [InlineData(Release.DirectoryBuild, "pwmv")]
     [InlineData(Release.Zip, "pwmv")]
@@ -111,7 +115,8 @@ public sealed class PackageTests
         CheckImports(Path.Combine(dir, "Pipewrench.Core.dll"));
         if (id == "pipewrench")
         {
-            Assert.DoesNotContain(files, f => Path.GetFileName(f).StartsWith("pwmv", StringComparison.OrdinalIgnoreCase));
+            foreach (string file in files)
+                Assert.DoesNotMatch(@"(?i)^(pwmv|vortice|sharpgen|fxc\.|dxc\.|d3d|dxgi|coreclr\.)|\.(hlsl|hlsli|cso)$", Path.GetFileName(file));
             return;
         }
         CheckImports(Path.Combine(dir, "Pwmv.Core.dll"));

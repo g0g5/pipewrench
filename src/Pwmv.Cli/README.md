@@ -43,6 +43,23 @@ $m = & $viewer open -p demo --game-dir 'D:\Mod' -i 'D:\Work\models\props\chair.m
 
 **v49 is preview only.** Check `warnings` in `state` and image results for `unverified_format`, incomplete materials or poses, and fallback rendering. Other versions outside v10 and v44–49 return `unsupported_mdl_version` for a complete IDST header. `pipewrench decompile` retains its wider version support.
 
+## Embed the viewer
+
+From a .NET 11 application on Windows x64, reference `src/Pwmv.Core/Pwmv.Core.csproj` in the Pipewrench source tree. `ModelViewer` owns the scene and renderer in your process. It needs no CLI worker or session ID. For Source models, pass the profile ID and content directory as `profile` and `gameDir` to `Open`.
+
+```csharp
+using Pwmv.Core;
+
+var opened = ModelViewer.Open(@"models\guard.mdl");
+if (!opened.Succeeded) throw new InvalidOperationException(opened.Error.Message);
+using var viewer = opened.Value;
+var camera = viewer.State.Camera with { Yaw = 45 };
+var shot = viewer.RenderPng("guard.png", 800, 600, camera: camera);
+if (!shot.Succeeded) throw new InvalidOperationException(shot.Error.Message);
+```
+
+Use `viewer.State` to inspect the revision, pose, camera and warnings. `viewer.Set(pose: new ViewerPose(Frame: 0))` updates an animated model without saving an image. Pass changes directly to `RenderPng` to commit them only after a successful write. Check `Succeeded` and `Error` on each result.
+
 ## Licenses
 
 Pipewrench and pwmv use CC BY-SA 3.0 Unported. See `LICENSE.txt` for attribution to ZeqMacaw's Crowbar 0.74, modifications, and the Tomlyn and ValveKeyValue notices. `LZHAM-LICENSE.txt` covers LZHAM Alpha8. `THIRD-PARTY-NOTICES.txt` covers Vortice and SharpGen. The self-contained distribution also includes `DOTNET-LICENSE.txt` and `DOTNET-THIRD-PARTY-NOTICES.txt`. Supply your own models and content.

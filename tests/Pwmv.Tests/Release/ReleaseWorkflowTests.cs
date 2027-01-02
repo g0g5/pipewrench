@@ -47,6 +47,20 @@ public sealed class ReleaseWorkflowTests
         return ["-p", "lab", "--game-dir", game, "-i", "game:" + panels.Root.VirtualPath];
     }
 
+    [ReleaseTheory]
+    [InlineData(Release.Tool, "pipewrench", "decompile")]
+    [InlineData(Release.Aot, "pipewrench", "decompile")]
+    [InlineData(Release.Framework, "pipewrench", "decompile")]
+    [InlineData(Release.Tool, "pwmv", "open")]
+    [InlineData(Release.Zip, "pwmv", "open")]
+    public async Task InstalledCommandShowsHelp(string kind, string id, string command)
+    {
+        var help = await new InstalledCli(kind, id, "help").Run("--help");
+        Assert.Equal(0, help.ExitCode);
+        Assert.Empty(help.Stderr);
+        Assert.Contains($"{id} {command}", help.Stdout);
+    }
+
     public static IEnumerable<object[]> ViewerCases() =>
         from kind in new[] { Release.Tool, Release.DirectoryBuild, Release.Zip }
         from version in new[] { 10, 44, 45, 46, 47, 48, 49 }
@@ -139,10 +153,16 @@ public sealed class ReleaseWorkflowTests
     [ReleaseTheory]
     [InlineData(Release.Tool)]
     [InlineData(Release.Aot)]
-    public async Task OriginalToolStillDecodesLzhamAndRecognizesAllDecompileVersions(string kind)
+    [InlineData(Release.Framework)]
+    public async Task PipewrenchDecodesLzhamAndRecognizesAllDecompileVersions(string kind)
     {
         var cli = new InstalledCli(kind, "pipewrench", "legacy");
-        if (kind == Release.Aot) Assert.Empty(Directory.GetFiles(Release.Folder(kind), "*.dll"));
+        if (kind == Release.Aot)
+            Assert.Equal("pipewrench.exe", Path.GetFileName(Assert.Single(Directory.GetFiles(Release.Folder(kind)))));
+        var install = await cli.Run("install-skill");
+        Assert.Equal(0, install.ExitCode);
+        Assert.Equal(File.ReadAllBytes(Path.Combine(Repository.Root, "src/Pipewrench.Cli/Skills/pipewrench/SKILL.md")),
+            File.ReadAllBytes(cli.At(".agents/skills/pipewrench/SKILL.md")));
         // Compressed self-authored text from UpackTests.TitanfallDecodesCrowbarAlpha8BlockAfterPreloadAndRawBlock.
         Packages.Titanfall(cli.Work, Convert.FromBase64String("UAABAUFBpcGV3cmVuY29oIEFscAbAb3BCFKHNCGjfv63/v7xgH7+gH654wDAaR8/Lg=="), 2432);
         await cli.Ok("upack", "-i", "englishclient_map_dir.vpk", "-o", "解包");
