@@ -71,7 +71,7 @@ internal static class Terminal
             if (plan.Defaults != null)
                 foreach (var (id, defaults) in plan.Defaults)
                     details.Add($"{id}: {JsonSerializer.SerializeToNode(defaults, ToolJson.Cli.Tool)!.ToJsonString()}");
-            details.AddRange(plan.Changes.Select(c => c.ToString()));
+            details.AddRange(plan.Changes.Select(Plan.Describe));
             int width = Math.Max(1, Console.WindowWidth - 5);
             var wrapped = details.SelectMany(s => s.Chunk(width).Select(chunk => "  " + new string(chunk))).ToList();
             scroll = Math.Clamp(scroll, 0, Math.Max(0, wrapped.Count - 1));

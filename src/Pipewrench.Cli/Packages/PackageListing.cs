@@ -3,21 +3,20 @@ using System.Text.Json;
 
 namespace Pipewrench.Assets;
 
-internal readonly record struct ListedEntry(string Path, string Kind);
-internal sealed record ListedPackage(string Input, string Format, string Status, ListedEntry[] Entries,
-    List<Diagnostic> Diagnostics);
+internal sealed record ListedPackage(string Input, string Format, string Status, IReadOnlyList<ListedEntry> Entries,
+    IReadOnlyList<Diagnostic> Diagnostics);
 internal sealed record ListingSummary(int Total, int Succeeded, int Failed, long Entries);
 
 internal sealed record PackageListing(string Command, bool List, string Input, ListingSummary Summary,
-    ListedPackage[] Items, List<Diagnostic> Diagnostics)
+    ListedPackage[] Items, IReadOnlyList<Diagnostic> Diagnostics)
 {
-    public static void Print(string input, List<AssetItem> items, List<Diagnostic> diagnostics, bool json)
+    public static void Print(string input, IReadOnlyList<AssetItem> items, IReadOnlyList<Diagnostic> diagnostics, bool json)
     {
         foreach (var issue in diagnostics.Concat(items.SelectMany(i => i.Diagnostics)))
             Console.Error.WriteLine($"{issue.Code}: {Display(issue.Path)}: {Display(issue.Message)}");
 
         int failed = items.Count(i => i.Status == "failed");
-        var summary = new ListingSummary(items.Count, items.Count - failed, failed, items.Sum(i => i.Entries.LongLength));
+        var summary = new ListingSummary(items.Count, items.Count - failed, failed, items.Sum(i => (long)i.Entries.Count));
         var packages = items.Select(i => new ListedPackage(i.Input.Replace('\\', '/'), i.Format ?? "unknown",
             i.Status, i.Entries, i.Diagnostics)).ToArray();
         if (json)
@@ -38,7 +37,7 @@ internal sealed record PackageListing(string Command, bool List, string Input, L
 
     // Sorting by component keeps each subtree contiguous. Emit only new prefixes,
     // without building a recursive tree or retaining every directory path.
-    private static void PrintTree(ListedEntry[] entries)
+    private static void PrintTree(IReadOnlyList<ListedEntry> entries)
     {
         string previous = "";
         foreach (var entry in entries.OrderBy(e => e.Path, Comparer<string>.Create(ComparePaths)))

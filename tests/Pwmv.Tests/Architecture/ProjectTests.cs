@@ -55,18 +55,36 @@ public sealed class ProjectTests(ProjectBuilds builds) : IClassFixture<ProjectBu
     }
 
     [Fact]
-    public async Task CommandReportsAndFileWritersStayOutOfSharedCore()
+    public async Task CoreOwnsOperationsAndOnlyTheCliOwnsTerminalReporting()
     {
         var shared = await builds.Build(Shared);
+        var cli = await builds.Build(OriginalCli);
         foreach (string type in new[]
         {
-            "AssetTask", "AssetCommand", "AssetReport", "AssetJson", "ToolJson", "PackageListing", "OutputPaths", "BitmapFile"
+            "AssetOperations", "AssetTask", "AssetBatch", "OutputPaths", "PackageExtraction", "PackageSelection",
+            "BitmapFile", "SourceQcFile49", "SourceSmdFile49", "SourceVtaFile49", "SourceVrdFile49",
+            "ProfileStore", "Launch", "ScanPlan"
         })
+        {
+            Assert.Contains(type, shared.Types);
+            Assert.DoesNotContain(type, cli.Types);
+        }
+        Assert.Contains("SourceModel.Decompile", shared.Methods);
+        Assert.Contains("PackageExtraction.Extract", shared.Methods);
+        foreach (string type in new[]
+        {
+            "AssetCommand", "AssetReport", "AssetJson", "ToolCommand", "ToolJson", "PackageListing",
+            "Terminal", "CommandHelp", "InstallSkillCommand"
+        })
+        {
+            Assert.Contains(type, cli.Types);
             Assert.DoesNotContain(type, shared.Types);
-        Assert.DoesNotContain("SourceModel.Decompile", shared.Methods);
-        Assert.DoesNotContain("PackageArchive.Extract", shared.Methods);
-        foreach (string type in shared.Types)
-            Assert.DoesNotMatch(@"^Source(Qc|Smd|Vta|Vrd)File\d*$", type);
+        }
+        Assert.DoesNotContain("System.Console", shared.AssemblyReferences);
+        Assert.DoesNotContain(shared.PublicTypes, name => name.StartsWith("Pipewrench.Assets.Studio."));
+        foreach (var project in new[] { shared, cli })
+            Assert.DoesNotContain(project.AssemblyReferences, name =>
+                name.StartsWith("Pwmv", StringComparison.OrdinalIgnoreCase) || name.StartsWith("Vortice."));
     }
 
     [Theory]
@@ -158,6 +176,8 @@ public sealed class ProjectBuilds : IDisposable
         public HashSet<string> Types { get; } = [];
         public HashSet<string> QualifiedTypes { get; } = [];
         public HashSet<string> Methods { get; } = [];
+        public HashSet<string> AssemblyReferences { get; } = [];
+        public HashSet<string> PublicTypes { get; } = [];
 
         public Project(JsonElement result)
         {
@@ -173,16 +193,19 @@ public sealed class ProjectBuilds : IDisposable
             OutputDirectory = Path.GetDirectoryName(assembly)!;
             using var pe = new PEReader(File.OpenRead(assembly));
             var metadata = pe.GetMetadataReader();
+            foreach (var reference in metadata.AssemblyReferences)
+                AssemblyReferences.Add(metadata.GetString(metadata.GetAssemblyReference(reference).Name));
             foreach (var handle in metadata.TypeDefinitions)
             {
                 var type = metadata.GetTypeDefinition(handle);
                 if (type.IsNested) continue;
                 string name = metadata.GetString(type.Name);
                 Types.Add(name);
-                if (name is "PackageArchive" or "SourceModel")
+                if (name is "PackageExtraction" or "SourceModel")
                     foreach (var method in type.GetMethods())
                         Methods.Add($"{name}.{metadata.GetString(metadata.GetMethodDefinition(method).Name)}");
                 string ns = metadata.GetString(type.Namespace);
+                if (type.Attributes.HasFlag(System.Reflection.TypeAttributes.Public)) PublicTypes.Add($"{ns}.{name}");
                 if (ns.StartsWith("Pipewrench.", StringComparison.Ordinal)) QualifiedTypes.Add($"{ns}.{name}");
             }
         }

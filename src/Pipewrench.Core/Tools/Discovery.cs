@@ -79,10 +79,10 @@ internal static class Discovery
             tools.Add(Path.GetFileNameWithoutExtension(path), Builtin(Locate(path), gameDir));
     }
 
-    public static Dictionary<string, Settings> Steam(Action<string>? diagnostic = null)
+    public static Dictionary<string, Settings> Steam(Action<string>? diagnostic = null, CancellationToken token = default)
     {
         var directories = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var installed = DiscoverApps(diagnostic, directories, forTemplates: true);
+        var installed = DiscoverApps(diagnostic, directories, forTemplates: true, token);
         return Game.All.Where(game => installed.ContainsKey(game.AppId))
             .ToDictionary(game => game.Id, game => FromGame(game, installed[game.AppId], directories));
     }
@@ -91,8 +91,9 @@ internal static class Discovery
         Dictionary<string, string>? directories = null) => DiscoverApps(diagnostic, directories, forTemplates: false);
 
     private static Dictionary<int, string> DiscoverApps(Action<string>? diagnostic,
-        Dictionary<string, string>? directories, bool forTemplates)
+        Dictionary<string, string>? directories, bool forTemplates, CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
         var steam = Environment.GetEnvironmentVariable("SteamPath");
         if (steam == null && OperatingSystem.IsWindows())
             steam = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamPath", null) as string
@@ -118,6 +119,7 @@ internal static class Discovery
             if (!Directory.Exists(apps)) continue;
             foreach (var file in Directory.EnumerateFiles(apps, "appmanifest_*.acf"))
             {
+                token.ThrowIfCancellationRequested();
                 if (Read(file, diagnostic) is not { } entry ||
                     !entry.TryGetValue("appid", out var app) || !int.TryParse(app.ToString(), out int id) ||
                     !entry.TryGetValue("installdir", out var folder)) continue;

@@ -2,6 +2,7 @@
   <Import Project="../Shared/Tests.props" />
 
   <ItemGroup>
+    <ProjectReference Include="../Consumers/Pipewrench.Consumer/Pipewrench.Consumer.csproj" />
     <ProjectReference Include="../../src/Pipewrench.Cli/Pipewrench.Cli.csproj" />
   </ItemGroup>
 </Project>

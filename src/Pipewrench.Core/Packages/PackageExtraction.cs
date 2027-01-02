@@ -1,5 +1,7 @@
 namespace Pipewrench.Assets;
 
+public readonly record struct ListedEntry(string Path, string Kind);
+
 internal static class PackageExtraction
 {
     public static ListedEntry[] ListEntries(this PackageArchive archive, CancellationToken token)

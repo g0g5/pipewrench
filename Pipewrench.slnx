@@ -6,6 +6,7 @@
     <Project Path="src/Pwmv.Core/Pwmv.Core.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Consumers/Pipewrench.Consumer/Pipewrench.Consumer.csproj" />
     <Project Path="tests/Pipewrench.Tests/Pipewrench.Tests.csproj" />
     <Project Path="tests/Pwmv.Tests/Pwmv.Tests.csproj" />
   </Folder>

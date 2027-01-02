@@ -180,6 +180,6 @@ public sealed class ListTests : IDisposable
     {
         Apk(At("game.apk"), ("item.txt", "ok"));
         Assert.Equal(130, AssetCommand.Run(["upack", "-i", At("game.apk"), "--list"],
-            new PackageHandler(), new CancellationToken(canceled: true)));
+            new CancellationToken(canceled: true)));
     }
 }

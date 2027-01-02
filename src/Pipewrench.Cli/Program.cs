@@ -10,10 +10,8 @@ switch (args[0])
 {
     case "profile" or "tool" or "run":
         return ToolCommand.Run(args);
-    case "upack":
-        return AssetCommand.Run(args, new PackageHandler());
-    case "decompile":
-        return AssetCommand.Run(args, new ModelHandler());
+    case "upack" or "decompile":
+        return AssetCommand.Run(args);
     case "install-skill":
         return InstallSkillCommand.Run(args);
     default:

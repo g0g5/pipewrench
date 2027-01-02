@@ -44,8 +44,8 @@
 Pipewrench.slnx               两个工具和两套测试项目
 Directory.Build.props         仓库根路径与公共构建设置
 src/
-  Pipewrench.Cli/             工具管理、解包和反编译，命令名 pipewrench
-  Pipewrench.Core/            Profile、游戏模板、资源包和模型读取
+  Pipewrench.Cli/             参数、交互、报告和命令入口，命令名 pipewrench
+  Pipewrench.Core/            配置与工具管理、归档读写、模型读取与反编译
   Pwmv.Core/                  会话、资源查找、姿态、渲染和图片输出
     GoldSrc/                  MDL v10 的姿态与材质
     Source/                   MDL v44–49 的网格、姿态、VMT 和 VTF
@@ -53,14 +53,17 @@ src/
   Pwmv.Cli/                   参数解析、结果输出和进程入口，命令名 pwmv
 tests/
   Pipewrench.Tests/           工具管理、解包和反编译测试
+  Consumers/Pipewrench.Consumer/ 仅通过 Pipewrench.Core 公开接口调用操作的测试类库
   Pwmv.Tests/                 查看器功能测试及跨产品的架构和分发检查
   Shared/                     两套测试共用的模型、资源包夹具及进程辅助代码
 scripts/                      查看器发布、着色器增量编译检查、分发验证和比较
 ```
 
 - `Pwmv.Cli` 只负责参数和输出，其余功能都在 `Pwmv.Core` 中，可由其他入口引用。
-- [Pipewrench.Cli](../../src/Pipewrench.Cli/Pipewrench.Cli.csproj) 和 `Pwmv.Core` 分别引用 [Pipewrench.Core](../../src/Pipewrench.Core/Pipewrench.Core.csproj)。共享项目编译读取代码，通过 `InternalsVisibleTo` 向调用方和测试开放内部类型。`Pwmv.Cli` 只直接引用 `Pwmv.Core`。
-- [Profile](../../src/Pipewrench.Core/Tools/Profiles.cs) 和游戏模板由两端共用。命令专用的 [ToolJson](../../src/Pipewrench.Cli/Tools/ToolCommand.cs)、`AssetTask`、解包和反编译的文件写出与报告留在原 CLI。
+- [Pipewrench.Cli](../../src/Pipewrench.Cli/Pipewrench.Cli.csproj) 和 `Pwmv.Core` 分别引用 [Pipewrench.Core](../../src/Pipewrench.Core/Pipewrench.Core.csproj)。`Pwmv.Cli` 只直接引用 `Pwmv.Core`。Pipewrench 的独立构建无需查看器、Vortice 或着色器工具链。
+- 两端共用 [Profile](../../src/Pipewrench.Core/Tools/Profiles.cs)、游戏模板、归档和模型读取器。四项目方案让其他 .NET 宿主能直接调用完整操作，代价是查看器分发包也会携带写入器。将 [Studio 数据与读取器](../../src/Pipewrench.Core/Models/README.md) 和 [反编译写入器](../../src/Pipewrench.Core/Models/Decompilation/README.md) 分目录维护，后续可根据同一 SDK 和配置下的包体积实测结果评估是否拆分程序集。
+- [AssetOperations](../../src/Pipewrench.Core/Assets/AssetOperations.cs) 提供 `Decompile`、`List` 和 `Extract`，接收类型化请求和取消令牌。每次调用独立管理输入、伴随文件和输出路径。模型按组检查冲突，归档按条目发布。取消时返回已完成的工作和诊断，清理尚未发布的临时文件。
+- [ProfileStore](../../src/Pipewrench.Core/Tools/ProfileWriter.cs) 加载、规划、应用和保存配置，保存前在互斥锁内核对磁盘版本。[Launch](../../src/Pipewrench.Core/Tools/Launch.cs) 分开解析启动参数和执行进程。CLI 负责参数验证、交互、标准输入、Ctrl+C、退出码、技能安装和文本及 JSON 报告。[独立消费者](../../tests/Consumers/Pipewrench.Consumer/Operations.cs) 仅引用 Core，无需访问 Studio 或 CLI 内部实现。
 - D3D11 和 DXGI 使用 Vortice 绑定。[构建规则](../../src/Pwmv.Core/Rendering/Rendering.props)调用 Windows SDK 的 `fxc` 编译 HLSL，将字节码嵌入程序集。
 - `pwmv` 以 .NET 工具包和 win-x64 目录两种形式发布。`lzham_alpha8.dll` 及其许可文件由共享项目带入两个 CLI 的输出。
 

@@ -6,14 +6,26 @@ internal sealed class PackageSelection
     private int longestDirectory;
     private bool readIndex;
 
-    public void Add(string value)
+    internal static string Validate(string value)
     {
+        ArgumentNullException.ThrowIfNull(value);
         string path = value.Replace('\\', '/');
         bool directory = path.EndsWith('/');
         try { OutputPaths.ValidateRelative(directory ? path[..^1] : path); }
         catch (InvalidDataException ex) { throw new ArgumentException($"Invalid --include: {ex.Message}", ex); }
-        selectors.TryAdd(path, false);
-        if (directory) longestDirectory = Math.Max(longestDirectory, path.Length);
+        return path;
+    }
+
+    public PackageSelection(IReadOnlyList<string> includes)
+    {
+        foreach (var include in includes)
+        {
+            var path = Validate(include);
+            selectors.TryAdd(path, false);
+            if (path.EndsWith('/')) longestDirectory = Math.Max(longestDirectory, path.Length);
+        }
+        if (selectors.Count == 0)
+            throw new ArgumentException("Specify at least one path or omit the selection.", nameof(includes));
     }
 
     // Record matches against the index, before checking volumes or output paths.
@@ -40,7 +52,7 @@ internal sealed class PackageSelection
         return true;
     }
 
-    public void Report(List<Diagnostic> diagnostics)
+    public void AddDiagnostics(List<Diagnostic> diagnostics)
     {
         if (!readIndex) return;
         if (!selectors.ContainsValue(true))

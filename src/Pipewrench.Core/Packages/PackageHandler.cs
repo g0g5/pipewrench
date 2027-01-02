@@ -6,8 +6,6 @@ internal sealed class PackageHandler : IAssetHandler
 {
     public bool Supports(string extension) => PackageReader.Supports(extension);
 
-    public IEnumerable<string> Group(IReadOnlyList<string> files) => Group(files, false, CancellationToken.None);
-
     public IEnumerable<string> Group(IReadOnlyList<string> files, bool allowIndexFallback, CancellationToken token)
     {
         var references = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
@@ -35,9 +33,9 @@ internal sealed class PackageHandler : IAssetHandler
         }
     }
 
-    public IEnumerable<string> CompanionCandidates(string source) =>
+    public IEnumerable<string> CompanionCandidates(string source, CancellationToken token) =>
         Path.GetExtension(source).ToLowerInvariant() is ".vpk" or ".fpx"
-            ? ReadVolumes(source, CancellationToken.None) : [];
+            ? ReadVolumes(source, token) : [];
 
     private static HashSet<string> ReadVolumes(string source, CancellationToken token)
     {

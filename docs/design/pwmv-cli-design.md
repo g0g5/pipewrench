@@ -423,7 +423,7 @@ pwmv sheet -s $s --skins '0,1,2' -o '.\skins.png'
 | `2` | 参数错误、`profile_required`、`profile_mismatch`、`game_dir_required`、`invalid_model_path`、`frame_out_of_range` |
 | `130` | 本次请求已确认取消，`cancelled` |
 
-退出码沿用[资产命令](../../src/Pipewrench.Cli/Assets/AssetCommand.cs#L134-L169)的基本分类。运行时错误应指出失败阶段；缺少资源时给出路径，版本冲突时给出预期值和实际值。
+退出码沿用[资产命令](../../src/Pipewrench.Cli/Assets/AssetCommand.cs)的基本分类。运行时错误应指出失败阶段；缺少资源时给出路径，版本冲突时给出预期值和实际值。
 
 ## 9. 传统查看器能力覆盖
 

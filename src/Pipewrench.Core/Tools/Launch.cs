@@ -4,10 +4,12 @@ using System.Text.RegularExpressions;
 
 namespace Pipewrench.Tools;
 
-internal sealed record Launch(string Path, string WorkingDir, string[] Args, Dictionary<string, string> Env, string Mode)
+public sealed record Launch(string Path, string WorkingDir, string[] Args, Dictionary<string, string> Env, string Mode)
 {
     public static Launch Resolve(Profile profile, Tool tool, string[]? extra = null, bool skipArgs = false, string? mode = null)
     {
+        tool.Validate(partial: false);
+        if (mode is not (null or "wait" or "detach")) throw new ArgumentException("Expected wait or detach.", nameof(mode));
         string install = profile.Directory();
         string? bin = null;
         string Expand(string text) => Regex.Replace(text, @"\$\{(installDir|profileId|toolDir)\}", match =>
@@ -26,8 +28,10 @@ internal sealed record Launch(string Path, string WorkingDir, string[] Args, Dic
             (tool.Env ?? []).ToDictionary(pair => pair.Key, pair => Expand(pair.Value)), mode ?? tool.Mode ?? "wait");
     }
 
-    public int Start()
+    /// <summary>Cancellation while waiting leaves the child process running.</summary>
+    public int Start(CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
         if (!File.Exists(Path)) throw new FileNotFoundException($"Executable not found: {Path}");
         if (!Directory.Exists(WorkingDir)) throw new DirectoryNotFoundException($"Working directory not found: {WorkingDir}");
         var detach = Mode == "detach";
@@ -42,7 +46,8 @@ internal sealed record Launch(string Path, string WorkingDir, string[] Args, Dic
         foreach (var (name, value) in Env) start.Environment[name] = value;
         using var child = detach ? StartDetached(start) : Process.Start(start)!;
         if (detach) return 0;
-        child.WaitForExit();
+        if (token.CanBeCanceled) child.WaitForExitAsync(token).GetAwaiter().GetResult();
+        else child.WaitForExit();
         return child.ExitCode;
     }
 

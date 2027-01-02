@@ -6,7 +6,7 @@ internal sealed class ModelHandler : IAssetHandler
 {
     public bool Supports(string extension) => extension.Equals(".mdl", StringComparison.OrdinalIgnoreCase);
 
-    public IEnumerable<string> CompanionCandidates(string source)
+    public IEnumerable<string> CompanionCandidates(string source, CancellationToken token)
     {
         foreach (var suffix in StudioReader.VtxExtensions.Union(StudioReader.LegacyVtxExtensions))
             yield return Path.ChangeExtension(source, suffix);
@@ -15,7 +15,7 @@ internal sealed class ModelHandler : IAssetHandler
         yield return Path.ChangeExtension(source, ".vvd");
     }
 
-    public IEnumerable<string> Group(IReadOnlyList<string> files)
+    public IEnumerable<string> Group(IReadOnlyList<string> files, bool allowIndexFallback, CancellationToken token)
     {
         if (files.Count < 2) return files;
 
@@ -25,6 +25,7 @@ internal sealed class ModelHandler : IAssetHandler
         List<(string Path, SourceMdlFileData10 Header)> models = [];
         foreach (string path in files)
         {
+            token.ThrowIfCancellationRequested();
             try
             {
                 using var reader = new BinaryReader(File.OpenRead(path), System.Text.Encoding.ASCII);
@@ -47,6 +48,7 @@ internal sealed class ModelHandler : IAssetHandler
         }
         foreach (var (path, header) in models)
         {
+            token.ThrowIfCancellationRequested();
             if (!StudioReader.ValidGoldHeader(header)) continue;
             foreach (var (file, group) in StudioReader.GoldCompanions(path, header))
                 if ((group == 0 ? textures : sequences).Contains(file)) dependencies.Add(file);

@@ -5,6 +5,9 @@ using System.Text.Json.Serialization.Metadata;
 
 namespace Pipewrench.Tools;
 
+internal sealed record ProfileReport(string Id,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? Template,
+    Settings Snapshot, Settings Overrides, Dictionary<string, Tool> CustomTools);
 internal sealed record SavedChange(string Action, string Id, string? Profile);
 internal sealed record ProfileRow(string Id, string Name, string Engine, int ToolCount, string InstallDir);
 internal sealed record ToolRow(string Id, string Name, string Type, string Status);
@@ -13,6 +16,7 @@ internal sealed record ToolDetails(string Id, string Name, string Type, string P
 
 [JsonSerializable(typeof(SavedChange))]
 [JsonSerializable(typeof(Profile))]
+[JsonSerializable(typeof(ProfileReport))]
 [JsonSerializable(typeof(IEnumerable<ProfileRow>))]
 [JsonSerializable(typeof(IEnumerable<ToolRow>))]
 [JsonSerializable(typeof(ToolDetails))]
@@ -33,7 +37,7 @@ internal partial class ToolJson : JsonSerializerContext
 
 internal sealed partial class ToolCommand
 {
-    private readonly Store store = Store.Load();
+    private readonly ProfileStore store = ProfileStore.Load();
     private readonly HashSet<string> options = [];
     private readonly List<string> ids = [];
     private string? profileId;
@@ -187,10 +191,11 @@ internal sealed partial class ToolCommand
         switch (action)
         {
             case "show":
-                if (Json) Write(current!, ToolJson.Cli.Profile);
+                if (Json) Write(new ProfileReport(current!.Id, current.Template, current.Snapshot, current.Overrides,
+                    current.CustomTools), ToolJson.Cli.ProfileReport);
                 else ShowProfile(current!);
                 return 0;
-            case "delete": store.Profiles.Remove(id!); return Save(action, id!);
+            case "delete": store.Remove(id!); return Save(action, id!);
             case "refresh": return Refresh(current!);
         }
         var input = ReadInput(ref id);
@@ -213,22 +218,10 @@ internal sealed partial class ToolCommand
         {
             if (input.ContainsKey("builtins")) throw new InvalidDataException("builtins belongs under snapshot.");
             var fields = input.Deserialize(ToolJson.Cli.Settings)!;
-            fields.Validate(current != null);
-            if (current == null)
-                result = new() { Id = id, Snapshot = Discovery.Probe(fields.Name!, fields.Engine!, fields.InstallDir!) };
-            else
-            {
-                result = current;
-                bool probe = current.Template == null && (fields.Engine != null && fields.Engine != current.Engine()
-                    || fields.InstallDir != null && fields.InstallDir != current.Directory());
-                if (fields.Name != null) result.Overrides.Name = fields.Name;
-                if (fields.Engine != null) result.Overrides.Engine = fields.Engine;
-                if (fields.InstallDir != null) result.Overrides.InstallDir = fields.InstallDir;
-                if (probe) result.Snapshot = Discovery.Probe(result.Snapshot.Name!, result.Engine(), result.Directory());
-            }
+            result = current ?? Profile.Create(id, fields);
+            current?.Edit(fields);
         }
-        result.Validate();
-        store.Profiles[id] = result;
+        store.Set(result);
         return Save(action, id);
     }
 
@@ -270,11 +263,10 @@ internal sealed partial class ToolCommand
                     builtin ? profile.Overrides.Builtins.GetValueOrDefault(id!) : null), ToolJson.Cli.ToolDetails);
                 return 0;
             case "remove":
-                if (!profile.CustomTools.Remove(id!)) throw new InvalidDataException("remove requires a custom tool.");
+                profile.RemoveTool(id!);
                 return Save(action, id!, profile.Id);
             case "reset":
-                if (!builtin) throw new InvalidDataException("reset requires a builtin tool.");
-                profile.Overrides.Builtins.Remove(id!);
+                profile.ResetTool(id!);
                 return Save(action, id!, profile.Id);
         }
 
@@ -292,18 +284,8 @@ internal sealed partial class ToolCommand
         }
         id = Input.Id(id);
         var edit = input.Deserialize(ToolJson.Cli.Tool)!;
-        edit.Validate(current != null);
-        if (action == "add")
-        {
-            if (profile.ToolIds().Contains(id)) throw new InvalidDataException($"Tool '{id}' already exists.");
-            edit.Name ??= id;
-            edit.Mode ??= Discovery.DefaultMode(edit.Path!);
-            profile.CustomTools[id] = edit;
-        }
-        else if (builtin)
-            profile.Overrides.Builtins[id] = (profile.Overrides.Builtins.GetValueOrDefault(id) ?? new Tool()).Merge(edit);
-        else profile.CustomTools[id] = current!.Merge(edit);
-        profile.Validate();
+        if (action == "add") profile.AddTool(id, edit);
+        else profile.EditTool(id, edit);
         return Save(action, id, profile.Id);
     }
 }

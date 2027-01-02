@@ -2,7 +2,7 @@ namespace Pipewrench.Assets;
 
 // Packages publish each successful entry immediately. Model files stay staged
 // until every destination is known, so a collision can reject the entire group.
-internal sealed class AssetTask(AssetCommand batch, string source, AssetItem item,
+internal sealed class AssetTask(AssetBatch batch, string source, AssetItem item,
     HashSet<string> inputs, CancellationToken token) : IDisposable
 {
     private sealed record Product(string Path, string Target, string? Temp);
@@ -27,14 +27,14 @@ internal sealed class AssetTask(AssetCommand batch, string source, AssetItem ite
         inputs.Add(path);
         string relative = Path.GetRelativePath(InputRoot, path);
         if (!item.Dependencies.Contains(relative, StringComparer.OrdinalIgnoreCase))
-            item.Dependencies.Add(relative);
+            item.Inputs.Add(relative);
     }
 
     public void Error(string code, string path, string message, int? affectedEntries = null)
     {
         errors = true;
         if (Path.IsPathFullyQualified(path)) path = Path.GetRelativePath(InputRoot, path);
-        item.Diagnostics.Add(new(code, path, message, AffectedEntries: affectedEntries));
+        item.Issues.Add(new(code, path, message, AffectedEntries: affectedEntries));
     }
 
     public void Write(string relativePath, Action<Stream> write)
@@ -73,7 +73,7 @@ internal sealed class AssetTask(AssetCommand batch, string source, AssetItem ite
             foreach (var product in products)
             {
                 if (batch.OwnerOf(product.Path) is not { } previous) continue;
-                item.Diagnostics.Add(new("model_output_conflict", product.Path,
+                item.Issues.Add(new("model_output_conflict", product.Path,
                     $"{item.Input} conflicts with {previous}.", previous));
                 return;
             }
@@ -99,8 +99,8 @@ internal sealed class AssetTask(AssetCommand batch, string source, AssetItem ite
         if (DryRun)
         {
             batch.RecordOutput(path, item.Input);
-            item.PlannedOutputs!.Add(path);
-            if (replace || previous != null) item.PlannedOverwrites!.Add(path);
+            item.Outputs!.Add(path);
+            if (replace || previous != null) item.Overwrites!.Add(path);
         }
         else
         {
@@ -116,7 +116,7 @@ internal sealed class AssetTask(AssetCommand batch, string source, AssetItem ite
             if (!batch.Model) item.BytesWritten += length;
         }
         if (!batch.Model && previous != null && previous != item.Input)
-            item.Diagnostics.Add(new("package_overwrite", path, $"{item.Input} overwrites {previous}.", previous));
+            item.Issues.Add(new("package_overwrite", path, $"{item.Input} overwrites {previous}.", previous));
     }
 
     private void Discard(string path)

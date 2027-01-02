@@ -5,7 +5,7 @@ using Tomlyn.Serialization;
 
 namespace Pipewrench.Tools;
 
-internal sealed record Tool
+public sealed record Tool
 {
     public string? Name { get; set; }
     public string? Path { get; set; }
@@ -14,7 +14,7 @@ internal sealed record Tool
     public Dictionary<string, string>? Env { get; set; }
     public string? Mode { get; set; }
 
-    public Tool Merge(Tool? edit)
+    internal Tool Merge(Tool? edit)
     {
         if (edit is null) return this;
         var env = Env;
@@ -50,7 +50,7 @@ internal sealed record Tool
     }
 }
 
-internal sealed class Settings
+public sealed class Settings
 {
     public string? Name { get; set; }
     public string? Engine { get; set; }
@@ -75,10 +75,9 @@ internal sealed class Settings
     }
 }
 
-internal sealed class Profile
+public sealed class Profile
 {
     public string Id { get; set; } = "";
-    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Template { get; set; }
     public required Settings Snapshot { get; set; }
     public Settings Overrides { get; set; } = new();
@@ -88,6 +87,52 @@ internal sealed class Profile
     public string Engine() => (Overrides.Engine ?? Snapshot.Engine)!;
     public string Directory() => (Overrides.InstallDir ?? Snapshot.InstallDir)!;
     public IEnumerable<string> ToolIds() => Snapshot.Builtins.Keys.Concat(CustomTools.Keys);
+
+    public static Profile Create(string id, Settings fields)
+    {
+        Input.Id(id);
+        fields.Validate(partial: false);
+        return new() { Id = id, Snapshot = Discovery.Probe(fields.Name!, fields.Engine!, fields.InstallDir!) };
+    }
+
+    public void Edit(Settings fields)
+    {
+        fields.Validate(partial: true);
+        bool probe = Template == null && (fields.Engine != null && fields.Engine != Engine()
+            || fields.InstallDir != null && fields.InstallDir != Directory());
+        if (fields.Name != null) Overrides.Name = fields.Name;
+        if (fields.Engine != null) Overrides.Engine = fields.Engine;
+        if (fields.InstallDir != null) Overrides.InstallDir = fields.InstallDir;
+        if (probe) Snapshot = Discovery.Probe(Snapshot.Name!, Engine(), Directory());
+    }
+
+    public void AddTool(string id, Tool tool)
+    {
+        Input.Id(id);
+        tool.Validate(partial: false);
+        if (ToolIds().Contains(id)) throw new InvalidDataException($"Tool '{id}' already exists.");
+        CustomTools[id] = tool with { Name = tool.Name ?? id, Mode = tool.Mode ?? Discovery.DefaultMode(tool.Path!) };
+    }
+
+    public void EditTool(string id, Tool edit)
+    {
+        var current = Effective(id);
+        edit.Validate(partial: true);
+        if (Snapshot.Builtins.ContainsKey(id))
+            Overrides.Builtins[id] = (Overrides.Builtins.GetValueOrDefault(id) ?? new Tool()).Merge(edit);
+        else CustomTools[id] = current.Merge(edit);
+    }
+
+    public void RemoveTool(string id)
+    {
+        if (!CustomTools.Remove(id)) throw new InvalidDataException("remove requires a custom tool.");
+    }
+
+    public void ResetTool(string id)
+    {
+        if (!Snapshot.Builtins.ContainsKey(id)) throw new InvalidDataException("reset requires a builtin tool.");
+        Overrides.Builtins.Remove(id);
+    }
 
     public Tool Effective(string id)
     {
@@ -139,12 +184,12 @@ internal sealed class Store
 
     internal string? LoadedToml { get; set; }
 
-    internal static string? ReadToml()
+    internal static string? ReadToml(string path)
     {
         try
         {
             // Let another writer atomically replace the file while we read this version.
-            using var stream = File.Open(FileName, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
             using var reader = new StreamReader(stream);
             return reader.ReadToEnd();
         }
@@ -152,17 +197,24 @@ internal sealed class Store
         catch (DirectoryNotFoundException) { return null; }
     }
 
-    public static Store Load()
+    public static Store Load() => Load(FileName);
+
+    internal static Store Load(string path)
     {
-        var toml = ReadToml();
+        var toml = ReadToml(path);
         if (toml == null) return new();
         var store = TomlSerializer.Deserialize(toml, ProfileToml.Default.Store)!;
         store.LoadedToml = toml;
-        foreach (var (id, profile) in store.Profiles)
+        store.Validate();
+        return store;
+    }
+
+    internal void Validate()
+    {
+        foreach (var (id, profile) in Profiles)
         {
             if (id != profile.Id) throw new InvalidDataException($"Profile id mismatch: {id}");
             profile.Validate();
         }
-        return store;
     }
 }

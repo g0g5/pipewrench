@@ -143,6 +143,29 @@ public sealed class UpackTests : IDisposable
         Assert.False(Directory.Exists(At("out")));
     }
 
+    [Theory]
+    [InlineData("--list", "--include", "../x")]
+    [InlineData("--include=../x")]
+    [InlineData("--include", "../x", "--unknown")]
+    public void InvalidIncludePrecedesLaterArgumentChecks(params string[] args)
+    {
+        var result = cli.Run(["upack", "-i", "game.apk", "--json", .. args]);
+        Assert.Equal(2, result.ExitCode);
+        const string message = "Invalid --include: Invalid output path component: ..";
+        Assert.Equal(message, result.Stderr.Trim());
+        Assert.Equal(message, result.Json.GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public void EmptySelectionCannotOverwriteExistingFiles()
+    {
+        Apk(At("game.apk"), ("item", "replacement"));
+        Put("out/item", "original");
+        Assert.Throws<ArgumentException>(() =>
+            AssetOperations.Extract(new(At("game.apk"), At("out"), Includes: [])));
+        Assert.Equal("original", Read("item"));
+    }
+
     [Fact]
     public void IncludeIsOnlyForUpack()
     {
@@ -739,7 +762,7 @@ public sealed class UpackTests : IDisposable
     {
         public List<string> Started { get; } = [];
         public bool Supports(string extension) => extension == ".apk";
-        public IEnumerable<string> Group(IReadOnlyList<string> files) => files;
+        public IEnumerable<string> Group(IReadOnlyList<string> files, bool allowIndexFallback, CancellationToken token) => files;
 
         public void Process(AssetTask task)
         {
@@ -763,9 +786,12 @@ public sealed class UpackTests : IDisposable
         using var cancellation = new CancellationTokenSource();
         var handler = new CancelDuringWrite(cancellation);
 
-        int exit = AssetCommand.Run(["upack", "-i", At("packs"), "-o", At("out")], handler, cancellation.Token);
+        var result = new AssetBatch(At("packs"), At("out")).Run(handler, cancellation.Token);
 
-        Assert.Equal(130, exit);
+        Assert.True(result.Cancelled);
+        Assert.Equal("cancelled", Assert.Single(result.Diagnostics).Code);
+        Assert.Equal(1, Assert.Single(result.Items).FilesWritten);
+        Assert.Equal(130, AssetCommand.Run(["upack", "-i", At("packs"), "-o", At("out")], cancellation.Token));
         Assert.Equal(new[] { "1.apk" }, handler.Started);
         Assert.Equal("complete", Read("first"));
         Assert.Equal("original", Read("second"));
